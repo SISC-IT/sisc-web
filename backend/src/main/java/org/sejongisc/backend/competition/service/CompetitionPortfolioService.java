@@ -26,6 +26,7 @@ import org.sejongisc.backend.competition.entity.AccountLedger;
 import org.sejongisc.backend.competition.entity.Competition;
 import org.sejongisc.backend.competition.entity.CompetitionAccount;
 import org.sejongisc.backend.competition.entity.CompetitionParticipant;
+import org.sejongisc.backend.competition.entity.CompetitionStatus;
 import org.sejongisc.backend.competition.entity.DailyAccountSnapshot;
 import org.sejongisc.backend.competition.entity.DailyClosePrice;
 import org.sejongisc.backend.competition.entity.Holding;
@@ -85,7 +86,20 @@ public class CompetitionPortfolioService {
     // 계좌와 보유 종목을 따로 읽는 사이에 주문이 체결되면 현금과 보유가 어긋나므로, 같은 시점 데이터로 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CompetitionSummaryResponse getSummary(UUID competitionId, UUID userId, LocalDate date) {
-        CompetitionAccount account = findAccount(competitionId, userId);
+        return summaryOf(findAccount(competitionId, userId), date);
+    }
+
+    // 다른 참가자의 포트폴리오. 결과 공개 뒤에만 볼 수 있다.
+    public List<CompetitionHoldingResponse> getParticipantHoldings(UUID competitionId, UUID participantId) {
+        return holdingResponses(findPublicAccount(competitionId, participantId));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CompetitionSummaryResponse getParticipantSummary(UUID competitionId, UUID participantId, LocalDate date) {
+        return summaryOf(findPublicAccount(competitionId, participantId), date);
+    }
+
+    private CompetitionSummaryResponse summaryOf(CompetitionAccount account, LocalDate date) {
         LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
         LocalDate today = now.toLocalDate();
         LocalDate day = date == null ? today : date;
@@ -218,6 +232,21 @@ public class CompetitionPortfolioService {
         Competition competition = competitionRepository.findById(competitionId)
                 .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_NOT_FOUND));
         CompetitionParticipant participant = participantRepository.findByCompetitionAndUserId(competition, userId)
+                .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));
+        return accountRepository.findByParticipant(participant)
+                .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));
+    }
+
+    // 대회 중에 공개하면 상위권 종목을 따라 살 수 있어 결과 공개 뒤에만 연다.
+    // 다른 대회의 참가자와 순위에 없는 제외자는 찾지 못한 것으로 본다.
+    private CompetitionAccount findPublicAccount(UUID competitionId, UUID participantId) {
+        Competition competition = competitionRepository.findById(competitionId)
+                .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_NOT_FOUND));
+        if (competition.getStatus() != CompetitionStatus.FINALIZED) {
+            throw new CustomException(ErrorCode.COMPETITION_RESULT_NOT_PUBLIC);
+        }
+        CompetitionParticipant participant = participantRepository
+                .findByParticipantIdAndCompetitionAndStatus(participantId, competition, ParticipantStatus.ACTIVE)
                 .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));
         return accountRepository.findByParticipant(participant)
                 .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));

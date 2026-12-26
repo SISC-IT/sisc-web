@@ -35,6 +35,7 @@ import org.sejongisc.backend.competition.entity.AccountLedger;
 import org.sejongisc.backend.competition.entity.Competition;
 import org.sejongisc.backend.competition.entity.CompetitionAccount;
 import org.sejongisc.backend.competition.entity.CompetitionParticipant;
+import org.sejongisc.backend.competition.entity.CompetitionStatus;
 import org.sejongisc.backend.competition.entity.CompetitionStock;
 import org.sejongisc.backend.competition.entity.DailyAccountSnapshot;
 import org.sejongisc.backend.competition.entity.DailyClosePrice;
@@ -88,6 +89,7 @@ class CompetitionPortfolioServiceTest {
 
     private final UUID competitionId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
+    private final UUID participantId = UUID.randomUUID();
     private Competition competition;
     private CompetitionParticipant participant;
     private CompetitionAccount account;
@@ -404,6 +406,49 @@ class CompetitionPortfolioServiceTest {
         verifyNoInteractions(tradeRepository);
     }
 
+    @Test
+    @DisplayName("결과 공개 후에는 participantId로 다른 참가자의 보유 종목을 본다")
+    void getParticipantHoldings() {
+        givenPublicAccount(CompetitionStatus.FINALIZED);
+        when(holdingRepository.findAllByAccount(account)).thenReturn(List.of(holding(samsung, 10, "60000")));
+        when(closePriceRepository.findLatestTwoByStockIds(List.of(samsung.getStockId()), FRI_17))
+                .thenReturn(List.of(price(samsung, FRI, "63000")));
+
+        List<CompetitionHoldingResponse> result = service().getParticipantHoldings(competitionId, participantId);
+
+        assertThat(result).extracting(CompetitionHoldingResponse::ticker).containsExactly("005930");
+        assertThat(result.get(0).evaluationAmount()).isEqualByComparingTo("630000");
+    }
+
+    @Test
+    @DisplayName("결과 공개 전(ENDED)에는 다른 참가자의 포트폴리오를 볼 수 없다")
+    void participantPortfolioBeforeFinalized() {
+        competition = Competition.builder().status(CompetitionStatus.ENDED).build();
+        when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
+
+        assertThatThrownBy(() -> service().getParticipantHoldings(competitionId, participantId))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.COMPETITION_RESULT_NOT_PUBLIC);
+        assertThatThrownBy(() -> service().getParticipantSummary(competitionId, participantId, null))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.COMPETITION_RESULT_NOT_PUBLIC);
+        verifyNoInteractions(participantRepository, holdingRepository);
+    }
+
+    @Test
+    @DisplayName("이 대회의 활성 참가자가 아니면(다른 대회·제외) COMPETITION_PARTICIPANT_NOT_FOUND")
+    void participantPortfolioNotFound() {
+        competition = Competition.builder().status(CompetitionStatus.FINALIZED).build();
+        when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
+        when(participantRepository.findByParticipantIdAndCompetitionAndStatus(
+                participantId, competition, ParticipantStatus.ACTIVE)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service().getParticipantSummary(competitionId, participantId, null))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND);
+        verifyNoInteractions(accountRepository);
+    }
+
     private CompetitionPortfolioService service() {
         Clock clock = Clock.fixed(FRI_17.atZone(SEOUL).toInstant(), SEOUL);
         return new CompetitionPortfolioService(competitionRepository, participantRepository, accountRepository,
@@ -428,6 +473,14 @@ class CompetitionPortfolioServiceTest {
 
     private Trade tradeAt(LocalDateTime executedAt) {
         return Trade.builder().account(account).stock(samsung).executedAt(executedAt).build();
+    }
+
+    private void givenPublicAccount(CompetitionStatus status) {
+        competition = Competition.builder().status(status).build();
+        when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
+        when(participantRepository.findByParticipantIdAndCompetitionAndStatus(
+                participantId, competition, ParticipantStatus.ACTIVE)).thenReturn(Optional.of(participant));
+        when(accountRepository.findByParticipant(participant)).thenReturn(Optional.of(account));
     }
 
     private void givenAccount() {
