@@ -21,6 +21,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.sejongisc.backend.common.exception.CustomException;
@@ -409,7 +411,7 @@ class CompetitionPortfolioServiceTest {
     @Test
     @DisplayName("결과 공개 후에는 participantId로 다른 참가자의 보유 종목을 본다")
     void getParticipantHoldings() {
-        givenPublicAccount(CompetitionStatus.FINALIZED);
+        givenPublicAccount();
         when(holdingRepository.findAllByAccount(account)).thenReturn(List.of(holding(samsung, 10, "60000")));
         when(closePriceRepository.findLatestTwoByStockIds(List.of(samsung.getStockId()), FRI_17))
                 .thenReturn(List.of(price(samsung, FRI, "63000")));
@@ -420,10 +422,11 @@ class CompetitionPortfolioServiceTest {
         assertThat(result.get(0).evaluationAmount()).isEqualByComparingTo("630000");
     }
 
-    @Test
-    @DisplayName("결과 공개 전(ENDED)에는 다른 참가자의 포트폴리오를 볼 수 없다")
-    void participantPortfolioBeforeFinalized() {
-        competition = Competition.builder().status(CompetitionStatus.ENDED).build();
+    @ParameterizedTest
+    @EnumSource(value = CompetitionStatus.class, names = {"READY", "ACTIVE", "ENDED"})
+    @DisplayName("결과 공개 전(시작 전·진행 중·집계 중)에는 다른 참가자의 포트폴리오를 볼 수 없다")
+    void participantPortfolioBeforeFinalized(CompetitionStatus status) {
+        competition = Competition.builder().status(status).build();
         when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
 
         assertThatThrownBy(() -> service().getParticipantHoldings(competitionId, participantId))
@@ -447,6 +450,36 @@ class CompetitionPortfolioServiceTest {
                 .isInstanceOf(CustomException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND);
         verifyNoInteractions(accountRepository);
+    }
+
+    @Test
+    @DisplayName("다른 참가자 현황은 날짜를 생략하면 최종 순위를 정한 종료일 기준이다")
+    void participantSummaryDefaultsToEndDate() {
+        givenPublicAccount();
+        LocalDate endDate = competition.getEndDate();
+        when(snapshotRepository.findByAccountAndSnapshotDate(account, endDate)).thenReturn(Optional.empty());
+
+        CompetitionSummaryResponse summary = service().getParticipantSummary(competitionId, participantId, null);
+
+        assertThat(summary.date()).isEqualTo(endDate);
+        verify(snapshotRepository).findByAccountAndSnapshotDate(account, endDate);
+        verifyNoInteractions(holdingRepository);
+    }
+
+    @Test
+    @DisplayName("다른 참가자 현황은 대회 기간 밖 날짜면 400")
+    void participantSummaryRejectsDateOutsideCompetition() {
+        givenPublicAccount();
+
+        assertThatThrownBy(() -> service().getParticipantSummary(
+                competitionId, participantId, competition.getEndDate().plusDays(1)))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_INPUT_VALUE);
+        assertThatThrownBy(() -> service().getParticipantSummary(
+                competitionId, participantId, competition.getStartDate().minusDays(1)))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_INPUT_VALUE);
+        verifyNoInteractions(snapshotRepository);
     }
 
     private CompetitionPortfolioService service() {
@@ -475,8 +508,12 @@ class CompetitionPortfolioServiceTest {
         return Trade.builder().account(account).stock(samsung).executedAt(executedAt).build();
     }
 
-    private void givenPublicAccount(CompetitionStatus status) {
-        competition = Competition.builder().status(status).build();
+    private void givenPublicAccount() {
+        competition = Competition.builder().status(CompetitionStatus.FINALIZED)
+                .startDate(FRI.minusDays(4)).endDate(FRI.minusDays(1)).build();
+        participant = CompetitionParticipant.builder()
+                .participantId(participantId).competition(competition).status(ParticipantStatus.ACTIVE).build();
+        account = CompetitionAccount.builder().participant(participant).cash(new BigDecimal("1000000")).build();
         when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
         when(participantRepository.findByParticipantIdAndCompetitionAndStatus(
                 participantId, competition, ParticipantStatus.ACTIVE)).thenReturn(Optional.of(participant));

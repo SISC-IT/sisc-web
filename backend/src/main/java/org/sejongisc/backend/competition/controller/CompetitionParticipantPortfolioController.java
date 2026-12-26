@@ -44,7 +44,9 @@ public class CompetitionParticipantPortfolioController {
     @Operation(
             summary = "참가자 날짜별 현황 조회",
             description = """
-            순위의 participantId로 그 참가자의 그날 자산·수익률을 반환합니다. 응답 형식과 date 규칙은 내 날짜별 현황 조회와 같습니다. \s
+            순위의 participantId로 그 참가자의 그날 자산·수익률을 반환합니다. 응답 형식은 내 날짜별 현황 조회와 같습니다. \s
+            - date를 생략하면 종료일입니다. 종료일 값은 최종 순위와 같은 16:00 스냅샷 기준입니다. \s
+            - 대회 기간(시작일~종료일) 밖 날짜는 400 INVALID_INPUT_VALUE입니다. \s
             - 결과 공개(FINALIZED) 전에는 403 COMPETITION_RESULT_NOT_PUBLIC입니다. \s
             - 다른 대회의 참가자이거나 제외된 참가자이면 404 COMPETITION_PARTICIPANT_NOT_FOUND입니다.
             """

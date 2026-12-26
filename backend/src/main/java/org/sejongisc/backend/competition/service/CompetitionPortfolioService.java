@@ -94,9 +94,17 @@ public class CompetitionPortfolioService {
         return holdingResponses(findPublicAccount(competitionId, participantId));
     }
 
+    // 결과 공개 뒤에는 오늘이 항상 대회 이후라, 날짜를 생략하면 최종 순위를 정한 종료일로 본다.
+    // 대회 기간 밖은 스냅샷이 없어 결과와 다른 값이 나오므로 받지 않는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CompetitionSummaryResponse getParticipantSummary(UUID competitionId, UUID participantId, LocalDate date) {
-        return summaryOf(findPublicAccount(competitionId, participantId), date);
+        CompetitionAccount account = findPublicAccount(competitionId, participantId);
+        Competition competition = account.getParticipant().getCompetition();
+        LocalDate day = date == null ? competition.getEndDate() : date;
+        if (day.isBefore(competition.getStartDate()) || day.isAfter(competition.getEndDate())) {
+            throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        return summaryOf(account, day);
     }
 
     private CompetitionSummaryResponse summaryOf(CompetitionAccount account, LocalDate date) {
@@ -121,7 +129,8 @@ public class CompetitionPortfolioService {
                 .map(CompetitionHoldingResponse::ticker)
                 .toList();
         if (!unpriced.isEmpty()) {
-            log.warn("[내 현황] 종가가 없는 보유 종목이 있어 평가하지 않았습니다: tickers={}", unpriced);
+            log.warn("[현황] 종가가 없는 보유 종목이 있어 평가하지 않았습니다: participantId={}, tickers={}",
+                    account.getParticipant().getParticipantId(), unpriced);
             return summary.valuationStatus(ValuationStatus.PENDING_DATA).build();
         }
         return valued(summary, account, holdings, now);
