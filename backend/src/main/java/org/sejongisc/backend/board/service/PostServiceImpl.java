@@ -258,7 +258,7 @@ public class PostServiceImpl implements PostService {
   @Override
   @Transactional
   public void deleteArchivedPost(UUID postId) {
-    Post post = postRepository.findById(postId)
+    Post post = postRepository.findByIdForUpdate(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
 
     if (post.getBoard() == null || !post.getBoard().isArchive()) {

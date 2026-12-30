@@ -143,7 +143,7 @@ public class AdminBoardService {
 
   @Transactional
   public void restoreArchivedPost(UUID postId) {
-    Post post = postRepository.findByIdWithBoard(postId)
+    Post post = postRepository.findByIdForUpdate(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
 
     if (post.getBoard() == null || !post.getBoard().isArchive()) {
@@ -211,7 +211,7 @@ public class AdminBoardService {
     if (rawName == null) {
       throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
     }
-    String trimmed = rawName.trim();
+    String trimmed = rawName.trim().replaceAll("\\s+", " ");
     if (trimmed.isEmpty() || trimmed.length() > MAX_BOARD_NAME_LENGTH) {
       throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
     }

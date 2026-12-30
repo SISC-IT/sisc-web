@@ -1,5 +1,6 @@
 package org.sejongisc.backend.board.repository;
 
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
 import org.sejongisc.backend.board.entity.Board;
@@ -7,11 +8,16 @@ import org.sejongisc.backend.board.entity.Post;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface PostRepository extends JpaRepository<Post, UUID> {
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Post p where p.postId = :postId")
+  Optional<Post> findByIdForUpdate(@Param("postId") UUID postId);
 
   @Query("SELECT p FROM Post p LEFT JOIN FETCH p.board WHERE p.postId = :postId")
   Optional<Post> findByIdWithBoard(@Param("postId") UUID postId);

@@ -357,7 +357,7 @@ class AdminBoardServiceTest {
         .archivedFromBoardName("자유")
         .build();
 
-    when(postRepository.findByIdWithBoard(post.getPostId())).thenReturn(Optional.of(post));
+    when(postRepository.findByIdForUpdate(post.getPostId())).thenReturn(Optional.of(post));
     when(boardRepository.findFirstByParentBoard_BoardIdAndBoardTypeAndBoardNameIgnoreCase(
         originalParentId, BoardType.NORMAL, "자유")).thenReturn(Optional.of(targetChild));
     when(boardRepository.findByIdForUpdate(targetChild.getBoardId())).thenReturn(Optional.of(targetChild));
@@ -375,7 +375,7 @@ class AdminBoardServiceTest {
   void restoreArchivedPost_invalidStateOrMissingTarget_throws() {
     Board normalBoard = board(UUID.randomUUID(), "자유", null, BoardType.NORMAL);
     Post notArchived = Post.builder().postId(UUID.randomUUID()).board(normalBoard).build();
-    when(postRepository.findByIdWithBoard(notArchived.getPostId())).thenReturn(Optional.of(notArchived));
+    when(postRepository.findByIdForUpdate(notArchived.getPostId())).thenReturn(Optional.of(notArchived));
 
     CustomException notArchivedEx = assertThrows(CustomException.class,
         () -> adminBoardService.restoreArchivedPost(notArchived.getPostId()));
@@ -387,7 +387,7 @@ class AdminBoardServiceTest {
         .archivedFromParentBoardName("커뮤니티")
         .archivedFromBoardName("자유")
         .build();
-    when(postRepository.findByIdWithBoard(missingParentId.getPostId())).thenReturn(Optional.of(missingParentId));
+    when(postRepository.findByIdForUpdate(missingParentId.getPostId())).thenReturn(Optional.of(missingParentId));
 
     CustomException missingParentIdEx = assertThrows(CustomException.class,
         () -> adminBoardService.restoreArchivedPost(missingParentId.getPostId()));
@@ -400,7 +400,7 @@ class AdminBoardServiceTest {
         .archivedFromParentBoardName("커뮤니티")
         .archivedFromBoardName("자유")
         .build();
-    when(postRepository.findByIdWithBoard(missingTarget.getPostId())).thenReturn(Optional.of(missingTarget));
+    when(postRepository.findByIdForUpdate(missingTarget.getPostId())).thenReturn(Optional.of(missingTarget));
     when(boardRepository.findFirstByParentBoard_BoardIdAndBoardTypeAndBoardNameIgnoreCase(
         missingTarget.getArchivedFromParentBoardId(), BoardType.NORMAL, "자유")).thenReturn(Optional.empty());
 
@@ -444,6 +444,47 @@ class AdminBoardServiceTest {
 
     assertThat(topEx.getErrorCode()).isEqualTo(ErrorCode.INVALID_BOARD_TYPE);
     assertThat(archiveEx.getErrorCode()).isEqualTo(ErrorCode.BOARD_NOT_FOUND);
+  }
+
+  @Test
+  @DisplayName("하위 게시판 생성 및 이름 변경 - 연속 공백 정규화 및 동일 부모 내 중복 차단")
+  void subBoard_normalizesInternalWhitespaceAndRejectsDuplicate() {
+    UUID parentId = UUID.randomUUID();
+    UUID targetId = UUID.randomUUID();
+    Board parent = board(parentId, "커뮤니티", null, BoardType.NORMAL);
+    Board target = board(targetId, "기존이름", parent, BoardType.NORMAL);
+
+    when(userRepository.findById(userId)).thenReturn(Optional.of(adminUser));
+    when(boardRepository.findById(parentId)).thenReturn(Optional.of(parent));
+    when(boardRepository.findByIdForUpdate(targetId)).thenReturn(Optional.of(target));
+
+    when(boardRepository.existsByParentBoard_BoardIdAndBoardTypeAndBoardNameIgnoreCase(
+        parentId, BoardType.NORMAL, "투자 연구")).thenReturn(false);
+    when(boardRepository.existsByParentBoard_BoardIdAndBoardTypeAndBoardNameIgnoreCaseAndBoardIdNot(
+        parentId, BoardType.NORMAL, "투자 연구", targetId)).thenReturn(false);
+
+    adminBoardService.createBoard(
+        BoardRequest.builder().boardName("  투자   연구  ").parentBoardId(parentId).build(), userId);
+    ArgumentCaptor<Board> captor = ArgumentCaptor.forClass(Board.class);
+    verify(boardRepository).save(captor.capture());
+    assertThat(captor.getValue().getBoardName()).isEqualTo("투자 연구");
+
+    adminBoardService.renameBoard(targetId, new BoardRenameRequest("  투자   연구  "));
+    assertThat(target.getBoardName()).isEqualTo("투자 연구");
+
+    when(boardRepository.existsByParentBoard_BoardIdAndBoardTypeAndBoardNameIgnoreCase(
+        parentId, BoardType.NORMAL, "투자 연구")).thenReturn(true);
+    when(boardRepository.existsByParentBoard_BoardIdAndBoardTypeAndBoardNameIgnoreCaseAndBoardIdNot(
+        parentId, BoardType.NORMAL, "투자 연구", targetId)).thenReturn(true);
+
+    CustomException createDupEx = assertThrows(CustomException.class,
+        () -> adminBoardService.createBoard(
+            BoardRequest.builder().boardName("투자   연구").parentBoardId(parentId).build(), userId));
+    CustomException renameDupEx = assertThrows(CustomException.class,
+        () -> adminBoardService.renameBoard(targetId, new BoardRenameRequest("투자   연구")));
+
+    assertThat(createDupEx.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
+    assertThat(renameDupEx.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
   }
 
   @Test

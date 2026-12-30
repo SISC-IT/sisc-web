@@ -446,7 +446,7 @@ class PostServiceImplTest {
         .build();
     PostAttachment attachment = PostAttachment.builder().savedFilename("archived.txt").build();
 
-    when(postRepository.findById(archivedPostId)).thenReturn(Optional.of(archivedPost));
+    when(postRepository.findByIdForUpdate(archivedPostId)).thenReturn(Optional.of(archivedPost));
     when(postAttachmentRepository.findAllByPostPostId(archivedPostId)).thenReturn(List.of(attachment));
 
     postService.deleteArchivedPost(archivedPostId);
@@ -459,7 +459,7 @@ class PostServiceImplTest {
     verify(postBookmarkRepository).deleteAllByPostPostId(archivedPostId);
     verify(postRepository).delete(archivedPost);
 
-    when(postRepository.findById(postId)).thenReturn(Optional.of(mockPost));
+    when(postRepository.findByIdForUpdate(postId)).thenReturn(Optional.of(mockPost));
     assertThat(assertThrows(CustomException.class,
         () -> postService.deleteArchivedPost(postId)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_ARCHIVED);
   }
