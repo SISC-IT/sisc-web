@@ -18,13 +18,21 @@ import {
   getSubBoards,
   renameBoard,
 } from '../../utils/boardApi';
-import { isAllBoardName } from '../../utils/boardRoute';
+import { isAllBoardName, toBoardRouteSegment } from '../../utils/boardRoute';
 import styles from './AdminBoardManage.module.css';
+
+const RESERVED_TOP_LEVEL_SEGMENTS = new Set([
+  'root',
+  'disclosure',
+  'disclosures',
+  'write',
+]);
 
 const AdminBoardManage = () => {
   const [parentBoards, setParentBoards] = useState([]);
   const [subBoards, setSubBoards] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const [newParentName, setNewParentName] = useState('');
@@ -38,6 +46,7 @@ const AdminBoardManage = () => {
   const loadBoards = useCallback(async ({ showError = true } = {}) => {
     const requestId = ++latestRequestIdRef.current;
     setLoading(true);
+    setLoadError('');
     try {
       const [parentsData, childrenData] = await Promise.all([
         getParentBoards(),
@@ -48,8 +57,10 @@ const AdminBoardManage = () => {
       setSubBoards(Array.isArray(childrenData) ? childrenData : []);
     } catch (err) {
       if (requestId !== latestRequestIdRef.current) return;
+      const message = err?.message || '게시판 목록을 불러오지 못했습니다.';
+      setLoadError(message);
       if (showError) {
-        toast.error(err?.message || '게시판 목록을 불러오지 못했습니다.');
+        toast.error(message);
       }
     } finally {
       if (requestId === latestRequestIdRef.current) {
@@ -108,6 +119,23 @@ const AdminBoardManage = () => {
     setNewChildName('');
   };
 
+  const validateTopLevelBoardName = (rawName, excludeBoardId = null) => {
+    const segment = toBoardRouteSegment(rawName);
+    if (!segment || RESERVED_TOP_LEVEL_SEGMENTS.has(segment)) {
+      return '사용할 수 없는 게시판 이름입니다.';
+    }
+    if (
+      parentBoards.some(
+        (b) =>
+          b.boardId !== excludeBoardId &&
+          toBoardRouteSegment(b.boardName) === segment
+      )
+    ) {
+      return '이미 같은 경로를 사용하는 최상위 게시판이 있습니다.';
+    }
+    return null;
+  };
+
   const handleCreateParent = async (e) => {
     e.preventDefault();
     if (submitting) return;
@@ -115,6 +143,12 @@ const AdminBoardManage = () => {
     const trimmed = newParentName.trim();
     if (!trimmed) {
       toast.error('팀 게시판 이름을 입력해주세요.');
+      return;
+    }
+
+    const validationError = validateTopLevelBoardName(trimmed);
+    if (validationError) {
+      toast.error(validationError);
       return;
     }
 
@@ -165,6 +199,14 @@ const AdminBoardManage = () => {
     if (trimmed === String(board.boardName || '').trim()) {
       cancelEdit();
       return;
+    }
+
+    if (!board.parentBoardId) {
+      const validationError = validateTopLevelBoardName(trimmed, board.boardId);
+      if (validationError) {
+        toast.error(validationError);
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -293,10 +335,37 @@ const AdminBoardManage = () => {
 
       {loading && sortedParents.length === 0 ? (
         <div className={styles.stateBox}>게시판 목록을 불러오는 중...</div>
+      ) : loadError && sortedParents.length === 0 ? (
+        <div className={styles.errorStateBox} role="alert">
+          <p className={styles.errorText}>{loadError}</p>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => loadBoards()}
+            disabled={loading || submitting}
+          >
+            <RefreshCw size={14} className={loading ? styles.spin : ''} />
+            다시 시도
+          </button>
+        </div>
       ) : sortedParents.length === 0 ? (
         <div className={styles.stateBox}>등록된 팀 게시판이 없습니다.</div>
       ) : (
         <div className={styles.boardList}>
+          {loadError && (
+            <div className={styles.errorBanner} role="alert">
+              <span className={styles.errorText}>{loadError}</span>
+              <button
+                type="button"
+                className={styles.secondarySmallButton}
+                onClick={() => loadBoards()}
+                disabled={loading || submitting}
+              >
+                <RefreshCw size={13} className={loading ? styles.spin : ''} />
+                다시 시도
+              </button>
+            </div>
+          )}
           {sortedParents.map((parent) => {
             const isProtected = isAllBoardName(parent.boardName);
             const children = childrenByParentId.get(parent.boardId) || [];
