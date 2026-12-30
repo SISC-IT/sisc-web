@@ -78,6 +78,28 @@ export const createBoard = async (boardName, parentBoardId = null) => {
 };
 
 /*
+ * 게시판 이름 수정 (시스템 관리자 권한)
+ * PATCH /api/admin/board/{boardId}
+ * @param {string} boardId - 수정할 게시판 ID
+ * @param {string} boardName - 변경할 게시판 이름
+ */
+export const renameBoard = async (boardId, boardName) => {
+  if (!boardId) {
+    throw new Error('boardId is required');
+  }
+
+  const normalizedBoardName = String(boardName || '').trim();
+  if (!normalizedBoardName) {
+    throw new Error('boardName is required');
+  }
+
+  const response = await api.patch(`/api/admin/board/${boardId}`, {
+    boardName: normalizedBoardName,
+  });
+  return response.data;
+};
+
+/*
  * 하위 게시판 삭제 (회장/시스템 관리자 권한)
  * DELETE /api/admin/board/{boardId}
  * @param {string} boardId - 삭제할 게시판 ID

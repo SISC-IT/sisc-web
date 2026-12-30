@@ -26,6 +26,7 @@ import AdminDashboard from './pages/AdminDashboard.jsx';
 import AdminCompetition from './pages/AdminCompetition.jsx';
 import AdminFeedback from './pages/AdminFeedback.jsx';
 import AdminPublicPages from './pages/AdminPublicPages.jsx';
+import AdminBoards from './pages/AdminBoards.jsx';
 
 // import CheckInPage from './components/attendancemanage/qrmanagement/CheckInPage.jsx';
 import QrRenderPage from './components/attendancemanage/qrmanagement/QrRenderPage.jsx';
@@ -119,6 +120,9 @@ function App() {
             <Route path="/admin/competition" element={<AdminCompetition />} />
             <Route path="/admin/feedbacks" element={<AdminFeedback />} />
             <Route path="/admin/public-pages" element={<AdminPublicPages />} />
+          </Route>
+          <Route element={<AdminRoute allowedRoles={['SYSTEM_ADMIN']} />}>
+            <Route path="/admin/boards" element={<AdminBoards />} />
           </Route>
         </Route>
       </Routes>

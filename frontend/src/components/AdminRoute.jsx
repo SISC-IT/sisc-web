@@ -2,29 +2,31 @@ import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { api } from '../utils/axios';
 
-const isAdminRole = (role) => {
-  const normalizedRole = String(role || '').trim().toUpperCase();
-  return (
-    normalizedRole === 'PRESIDENT' ||
-    normalizedRole === 'SYSTEM_ADMIN' ||
-    normalizedRole === 'VICE_PRESIDENT'
-  );
-};
+const DEFAULT_ADMIN_ROLES = [
+  'PRESIDENT',
+  'SYSTEM_ADMIN',
+  'VICE_PRESIDENT',
+];
 
-const AdminRoute = () => {
+const AdminRoute = ({ allowedRoles = DEFAULT_ADMIN_ROLES }) => {
   const [loading, setLoading] = useState(true);
-  const [isAuthorized, setIsAuthorized] = useState(false);
+  const [userRole, setUserRole] = useState('');
   const [redirectPath, setRedirectPath] = useState(null);
   const location = useLocation();
 
   useEffect(() => {
+    let isMounted = true;
+
     const checkAdmin = async () => {
       try {
         const { data } = await api.get('/api/user/details');
-        const role = data?.role;
-        setIsAuthorized(isAdminRole(role));
+        if (!isMounted) return;
+        const normalizedRole = String(data?.role || '').trim().toUpperCase();
+        setUserRole(normalizedRole);
+        setRedirectPath(null);
       } catch (error) {
-        setIsAuthorized(false);
+        if (!isMounted) return;
+        setUserRole('');
         const returnUrl = encodeURIComponent(
           location.pathname + location.search
         );
@@ -32,18 +34,29 @@ const AdminRoute = () => {
           error?.status === 401 ? `/login?returnUrl=${returnUrl}` : '/'
         );
       } finally {
-        setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+        }
       }
     };
 
     checkAdmin();
+
+    return () => {
+      isMounted = false;
+    };
   }, [location.pathname, location.search]);
 
   if (loading) return <div>로딩 중...</div>;
   if (redirectPath) return <Navigate to={redirectPath} replace />;
-  if (!isAuthorized) return <Navigate to="/" replace />;
+  if (!allowedRoles.includes(userRole)) {
+    const fallbackPath = DEFAULT_ADMIN_ROLES.includes(userRole)
+      ? '/admin'
+      : '/';
+    return <Navigate to={fallbackPath} replace />;
+  }
 
-  return <Outlet />;
+  return <Outlet context={{ userRole }} />;
 };
 
 export default AdminRoute;
