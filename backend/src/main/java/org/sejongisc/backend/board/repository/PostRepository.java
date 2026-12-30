@@ -1,11 +1,9 @@
 package org.sejongisc.backend.board.repository;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.sejongisc.backend.board.entity.Board;
 import org.sejongisc.backend.board.entity.Post;
-import org.sejongisc.backend.board.repository.projection.PostIdUserIdProjection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -77,13 +75,6 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
       Pageable pageable
   );
 
-  @Query("""
-           select p.postId as postId, p.user.userId as userId
-           from Post p
-           where p.board.boardId = :boardId
-           """)
-  List<PostIdUserIdProjection> findPostIdAndUserIdByBoardId(@Param("boardId") UUID boardId);
-
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("""
       update Post p
@@ -102,5 +93,40 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
       where p.postId = :postId
       """)
   int decrementLikeCount(@Param("postId") UUID postId);
+
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("""
+      update Post p
+      set p.board = :archiveBoard,
+          p.archivedFromParentBoardId = :parentBoardId,
+          p.archivedFromParentBoardName = :parentBoardName,
+          p.archivedFromBoardName = :boardName,
+          p.publicVisible = false,
+          p.publicPublishedAt = null
+      where p.board.boardId = :sourceBoardId
+      """)
+  int movePostsToArchive(
+      @Param("sourceBoardId") UUID sourceBoardId,
+      @Param("archiveBoard") Board archiveBoard,
+      @Param("parentBoardId") UUID parentBoardId,
+      @Param("parentBoardName") String parentBoardName,
+      @Param("boardName") String boardName);
+
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("""
+      update Post p
+      set p.board = :targetBoard,
+          p.archivedFromParentBoardId = null,
+          p.archivedFromParentBoardName = null,
+          p.archivedFromBoardName = null
+      where p.board.boardId = :archiveBoardId
+        and p.archivedFromParentBoardId = :parentBoardId
+        and lower(p.archivedFromBoardName) = lower(:boardName)
+      """)
+  int restoreArchivedPosts(
+      @Param("archiveBoardId") UUID archiveBoardId,
+      @Param("targetBoard") Board targetBoard,
+      @Param("parentBoardId") UUID parentBoardId,
+      @Param("boardName") String boardName);
 
 }

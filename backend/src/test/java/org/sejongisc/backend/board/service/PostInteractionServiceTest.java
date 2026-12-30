@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.sejongisc.backend.activity.event.ActivityEvent;
 import org.sejongisc.backend.board.dto.CommentRequest;
 import org.sejongisc.backend.board.entity.Board;
+import org.sejongisc.backend.board.entity.BoardType;
 import org.sejongisc.backend.board.entity.Comment;
 import org.sejongisc.backend.board.entity.Post;
 import org.sejongisc.backend.board.entity.PostBookmark;
@@ -405,5 +406,52 @@ class PostInteractionServiceTest {
     verify(postBookmarkRepository, never()).save(any(PostBookmark.class));
     verify(postBookmarkRepository).delete(existingBookmark);
     assertThat(mockPost.getBookmarkCount()).isEqualTo(4); // (Integer)
+  }
+
+  @Test
+  @DisplayName("아카이브 게시물 - 댓글 작성/수정/삭제, 좋아요, 북마크 모두 POST_NOT_FOUND 및 이벤트 미발행")
+  void archivedPost_interactionsThrowPostNotFoundAndPublishNoEvents() {
+    Board archiveBoard = Board.builder()
+        .boardId(UUID.randomUUID())
+        .boardName("아카이브")
+        .boardType(BoardType.ARCHIVE)
+        .build();
+    Post archivedPost = Post.builder()
+        .postId(postId)
+        .board(archiveBoard)
+        .title("아카이브 글")
+        .build();
+    Comment archivedComment = Comment.builder()
+        .commentId(parentCommentId)
+        .user(mockUser)
+        .post(archivedPost)
+        .build();
+    CommentRequest request = new CommentRequest(postId, "내용", false, null);
+
+    when(postRepository.findByIdWithBoard(postId)).thenReturn(Optional.of(archivedPost));
+    when(postRepository.findById(postId)).thenReturn(Optional.of(archivedPost));
+    when(commentRepository.findById(parentCommentId)).thenReturn(Optional.of(archivedComment));
+
+    assertThat(assertThrows(CustomException.class,
+        () -> postInteractionService.createComment(request, userId)).getErrorCode())
+        .isEqualTo(ErrorCode.POST_NOT_FOUND);
+    assertThat(assertThrows(CustomException.class,
+        () -> postInteractionService.updateComment(request, parentCommentId, userId)).getErrorCode())
+        .isEqualTo(ErrorCode.POST_NOT_FOUND);
+    assertThat(assertThrows(CustomException.class,
+        () -> postInteractionService.deleteComment(parentCommentId, otherUserId)).getErrorCode())
+        .isEqualTo(ErrorCode.POST_NOT_FOUND);
+    assertThat(assertThrows(CustomException.class,
+        () -> postInteractionService.toggleLike(postId, userId)).getErrorCode())
+        .isEqualTo(ErrorCode.POST_NOT_FOUND);
+    assertThat(assertThrows(CustomException.class,
+        () -> postInteractionService.toggleBookmark(postId, userId)).getErrorCode())
+        .isEqualTo(ErrorCode.POST_NOT_FOUND);
+
+    verify(commentRepository, never()).save(any(Comment.class));
+    verify(commentRepository, never()).delete(any(Comment.class));
+    verify(postLikeRepository, never()).insertIgnore(any(), any(), any());
+    verify(postBookmarkRepository, never()).save(any(PostBookmark.class));
+    verify(eventPublisher, never()).publishEvent(any(ActivityEvent.class));
   }
 }

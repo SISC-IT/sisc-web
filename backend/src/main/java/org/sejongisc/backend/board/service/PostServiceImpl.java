@@ -6,6 +6,7 @@ import org.sejongisc.backend.activity.entity.ActivityType;
 import org.sejongisc.backend.activity.event.ActivityEvent;
 import org.sejongisc.backend.board.dto.*;
 import org.sejongisc.backend.board.entity.Board;
+import org.sejongisc.backend.board.entity.BoardType;
 import org.sejongisc.backend.board.entity.Comment;
 import org.sejongisc.backend.board.entity.Post;
 import org.sejongisc.backend.board.entity.PostAttachment;
@@ -54,6 +55,10 @@ public class PostServiceImpl implements PostService {
   public void savePost(PostRequest request, UUID userId) {
     Board board = boardRepository.findById(request.getBoardId())
         .orElseThrow(() -> new CustomException(ErrorCode.BOARD_NOT_FOUND));
+
+    if (board.isArchive()) {
+      throw new CustomException(ErrorCode.BOARD_NOT_FOUND);
+    }
 
     // 최상위 게시판일 경우
     if (board.getParentBoard() == null) {
@@ -117,6 +122,10 @@ public class PostServiceImpl implements PostService {
     Board board = boardRepository.findById(request.getBoardId())
         .orElseThrow(() -> new CustomException(ErrorCode.BOARD_NOT_FOUND));
 
+    if (board.isArchive()) {
+      throw new CustomException(ErrorCode.BOARD_NOT_FOUND);
+    }
+
     if (board.getParentBoard() == null) {
       log.error("최상위 게시판에는 게시물을 작성할 수 없습니다. boardId: {}", request.getBoardId());
       throw new CustomException(ErrorCode.INVALID_BOARD_TYPE);
@@ -150,6 +159,10 @@ public class PostServiceImpl implements PostService {
   public void updatePost(PostRequest request, UUID postId, UUID userId) {
     Post post = postRepository.findById(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
+
+    if (post.getBoard() != null && post.getBoard().isArchive()) {
+      throw new CustomException(ErrorCode.POST_NOT_FOUND);
+    }
 
     if (!post.getUser().getUserId().equals(userId)) {
       throw new CustomException(ErrorCode.INVALID_POST_OWNER);
@@ -205,6 +218,10 @@ public class PostServiceImpl implements PostService {
     Post post = postRepository.findById(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
 
+    if (post.getBoard() != null && post.getBoard().isArchive()) {
+      throw new CustomException(ErrorCode.POST_NOT_FOUND);
+    }
+
     if (!post.getUser().getUserId().equals(userId)) {
       throw new CustomException(ErrorCode.INVALID_POST_OWNER);
     }
@@ -225,10 +242,34 @@ public class PostServiceImpl implements PostService {
     Post post = postRepository.findById(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
 
+    if (post.getBoard() != null && post.getBoard().isArchive()) {
+      throw new CustomException(ErrorCode.POST_NOT_FOUND);
+    }
+
     // 작성자 확인
     if (!post.getUser().getUserId().equals(userId)) {
       throw new CustomException(ErrorCode.INVALID_POST_OWNER);
     }
+
+    deletePostInternal(post);
+  }
+
+  // 아카이브 게시물 영구 삭제
+  @Override
+  @Transactional
+  public void deleteArchivedPost(UUID postId) {
+    Post post = postRepository.findById(postId)
+        .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
+
+    if (post.getBoard() == null || !post.getBoard().isArchive()) {
+      throw new CustomException(ErrorCode.POST_NOT_ARCHIVED);
+    }
+
+    deletePostInternal(post);
+  }
+
+  private void deletePostInternal(Post post) {
+    UUID postId = post.getPostId();
 
     // DB에서 첨부파일 정보 조회
     List<PostAttachment> attachments = postAttachmentRepository.findAllByPostPostId(postId);
@@ -243,9 +284,9 @@ public class PostServiceImpl implements PostService {
     }
 
     // 댓글 삭제
-    commentRepository.deleteAllByPostPostId(post.getPostId());
-    postLikeRepository.deleteAllByPostPostId(post.getPostId());
-    postBookmarkRepository.deleteAllByPostPostId(post.getPostId());
+    commentRepository.deleteAllByPostPostId(postId);
+    postLikeRepository.deleteAllByPostPostId(postId);
+    postBookmarkRepository.deleteAllByPostPostId(postId);
 
     // 게시물 삭제
     postRepository.delete(post);
@@ -264,6 +305,10 @@ public class PostServiceImpl implements PostService {
     // 게시판 조회
     Board board = boardRepository.findById(boardId)
         .orElseThrow(() -> new CustomException(ErrorCode.BOARD_NOT_FOUND));
+
+    if (board.isArchive()) {
+      throw new CustomException(ErrorCode.BOARD_NOT_FOUND);
+    }
 
     // 유저 조회 (좋아요/북마크 여부 확인용)
     User user = userRepository.findById(userId)
@@ -289,6 +334,10 @@ public class PostServiceImpl implements PostService {
     Board board = boardRepository.findById(boardId)
         .orElseThrow(() -> new CustomException(ErrorCode.BOARD_NOT_FOUND));
 
+    if (board.isArchive()) {
+      throw new CustomException(ErrorCode.BOARD_NOT_FOUND);
+    }
+
     // 해당 키워드가 들어간 게시물 검색
     Page<Post> posts = postRepository.searchByBoardAndKeyword(
         board, keyword, pageable);
@@ -307,6 +356,10 @@ public class PostServiceImpl implements PostService {
     // 게시물 조회
     Post post = postRepository.findById(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
+
+    if (post.getBoard() != null && post.getBoard().isArchive()) {
+      throw new CustomException(ErrorCode.POST_NOT_FOUND);
+    }
 
     // 댓글 페이징을 위한 Pageable 객체 생성
     Pageable pageable = PageRequest.of(
@@ -359,7 +412,7 @@ public class PostServiceImpl implements PostService {
   @Override
   @Transactional(readOnly = true)
   public List<BoardResponse> getParentBoards() {
-    List<Board> parentBoards = boardRepository.findAllByParentBoardIsNull();
+    List<Board> parentBoards = boardRepository.findAllByParentBoardIsNullAndBoardType(BoardType.NORMAL);
 
     return parentBoards.stream()
         .map(BoardResponse::from)
@@ -369,7 +422,7 @@ public class PostServiceImpl implements PostService {
   // 하위 게시판 조회
   @Transactional(readOnly = true)
   public List<BoardResponse> getChildBoards() {
-    List<Board> childBoards = boardRepository.findAllByParentBoardIsNotNull();
+    List<Board> childBoards = boardRepository.findAllByParentBoardIsNotNullAndBoardType(BoardType.NORMAL);
 
     return childBoards.stream()
         .map(BoardResponse::from)

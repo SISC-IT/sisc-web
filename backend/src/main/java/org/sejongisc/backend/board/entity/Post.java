@@ -92,6 +92,15 @@ public class Post extends BasePostgresEntity {
   @Builder.Default
   private Integer commentCount = 0;
 
+  @Column(name = "archived_from_parent_board_id")
+  private UUID archivedFromParentBoardId;
+
+  @Column(name = "archived_from_parent_board_name", length = 100)
+  private String archivedFromParentBoardName;
+
+  @Column(name = "archived_from_board_name", length = 100)
+  private String archivedFromBoardName;
+
   @Version
   private Long version;
 
@@ -103,5 +112,12 @@ public class Post extends BasePostgresEntity {
     if (contentText == null) {
       contentText = content;
     }
+  }
+
+  public void restoreTo(Board targetBoard) {
+    this.board = targetBoard;
+    this.archivedFromParentBoardId = null;
+    this.archivedFromParentBoardName = null;
+    this.archivedFromBoardName = null;
   }
 }

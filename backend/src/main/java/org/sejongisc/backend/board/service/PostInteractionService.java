@@ -52,6 +52,7 @@ public class PostInteractionService {
     // 게시글 조회
     Post post = postRepository.findByIdWithBoard(request.getPostId())
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
+    validatePostNotArchived(post);
 
     // 작성자 조회
     User user = userRepository.findById(userId)
@@ -104,6 +105,7 @@ public class PostInteractionService {
     // comment 조회
     Comment comment = commentRepository.findById(commentId)
         .orElseThrow(() -> new CustomException(ErrorCode.COMMENT_NOT_FOUND));
+    validatePostNotArchived(comment.getPost());
 
     // 작성자 확인
     if (!comment.getUser().getUserId().equals(userId)) {
@@ -126,6 +128,7 @@ public class PostInteractionService {
     // comment 조회
     Comment comment = commentRepository.findById(commentId)
         .orElseThrow(() -> new CustomException(ErrorCode.COMMENT_NOT_FOUND));
+    validatePostNotArchived(comment.getPost());
 
     // 관리자 확인
     boolean isAdmin = userRepository.findById(userId)
@@ -172,6 +175,7 @@ public class PostInteractionService {
     // 게시물 조회
     Post post = postRepository.findByIdWithBoard(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
+    validatePostNotArchived(post);
 
     // 유저 조회
     User user = userRepository.findById(userId)
@@ -218,6 +222,7 @@ public class PostInteractionService {
     // 게시물 조회
     Post post = postRepository.findById(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
+    validatePostNotArchived(post);
 
     // 유저 조회
     User user = userRepository.findById(userId)
@@ -238,6 +243,12 @@ public class PostInteractionService {
           .build();
       postBookmarkRepository.save(newBookmark);
       post.setBookmarkCount(post.getBookmarkCount() + 1); // Post 엔티티 카운트 증가
+    }
+  }
+
+  private void validatePostNotArchived(Post post) {
+    if (post != null && post.getBoard() != null && post.getBoard().isArchive()) {
+      throw new CustomException(ErrorCode.POST_NOT_FOUND);
     }
   }
 }
