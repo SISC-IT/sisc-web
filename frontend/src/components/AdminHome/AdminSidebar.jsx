@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useOutletContext } from 'react-router-dom';
 import {
   Users,
   FileText,
@@ -8,9 +8,6 @@ import {
   Gamepad2,
   BarChart3,
   Home,
-  Activity,
-  Server,
-  Database,
   Settings,
   Shield,
   Upload,
@@ -19,7 +16,25 @@ import {
 } from 'lucide-react';
 import styles from './AdminSidebar.module.css';
 
-const presidentMenuItems = [
+const ROLE_BADGE_MAP = {
+  SYSTEM_ADMIN: {
+    label: '개발자',
+    code: 'SYSTEM_ADMIN',
+    pillClass: styles.rolePillSystemAdmin,
+  },
+  PRESIDENT: {
+    label: '회장',
+    code: 'PRESIDENT',
+    pillClass: styles.rolePillPresident,
+  },
+  VICE_PRESIDENT: {
+    label: '부회장',
+    code: 'VICE_PRESIDENT',
+    pillClass: styles.rolePillVicePresident,
+  },
+};
+
+const adminMenuItems = [
   {
     category: '회원',
     items: [
@@ -31,7 +46,13 @@ const presidentMenuItems = [
   {
     category: '콘텐츠',
     items: [
-      { label: '게시물 관리', href: '/admin/posts', icon: FileText },
+      {
+        label: '게시판 관리',
+        href: '/admin/boards',
+        icon: FileText,
+        roles: ['SYSTEM_ADMIN'],
+        badge: '개발자',
+      },
       { label: '공개 페이지 관리', href: '/admin/public-pages', icon: Globe2 },
       { label: '출석 관리', href: '/admin/attendance', icon: Calendar },
       { label: '포인트 관리', href: '/admin/points', icon: Star },
@@ -48,21 +69,22 @@ const presidentMenuItems = [
   },
 ];
 
-const devMenuItems = [
-  {
-    category: '모니터링',
-    items: [
-      { label: '실시간 로그', href: '/admin/dev/logs', icon: Activity },
-      { label: '시스템 리소스', href: '/admin/dev/resources', icon: Server },
-      { label: 'API 통계', href: '/admin/dev/api', icon: BarChart3 },
-      { label: 'DB 상태', href: '/admin/dev/database', icon: Database },
-    ],
-  },
-];
-
 const AdminSidebar = () => {
   const { pathname } = useLocation();
-  const isDevSection = pathname?.startsWith('/admin/dev');
+  const outletContext = useOutletContext();
+  const normalizedRole = String(outletContext?.userRole || '')
+    .trim()
+    .toUpperCase();
+  const roleBadge = ROLE_BADGE_MAP[normalizedRole] || null;
+
+  const visibleSections = adminMenuItems
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) => !item.roles || item.roles.includes(normalizedRole)
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <aside className={styles.sidebar}>
@@ -75,25 +97,19 @@ const AdminSidebar = () => {
         </Link>
       </div>
 
-      <div className={styles.tabSection}>
-        <div className={styles.tabWrap}>
-          <Link
-            to="/admin"
-            className={`${styles.tabButton} ${!isDevSection ? styles.tabActive : ''}`}
-          >
-            회장용
-          </Link>
-          <Link
-            to="/admin/dev/logs"
-            className={`${styles.tabButton} ${isDevSection ? styles.tabActive : ''}`}
-          >
-            개발자용
-          </Link>
+      {roleBadge && (
+        <div className={styles.tabSection}>
+          <div className={styles.roleBadgeCard}>
+            <span className={`${styles.rolePill} ${roleBadge.pillClass}`}>
+              {roleBadge.label}
+            </span>
+            <span className={styles.roleCode}>{roleBadge.code}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       <nav className={styles.nav}>
-        {(isDevSection ? devMenuItems : presidentMenuItems).map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.category} className={styles.section}>
             <div className={styles.sectionTitleWrap}>
               <span className={styles.sectionTitle}>
@@ -110,7 +126,10 @@ const AdminSidebar = () => {
                       className={`${styles.menuLink} ${isActive ? styles.menuLinkActive : ''}`}
                     >
                       <item.icon size={16} />
-                      {item.label}
+                      <span>{item.label}</span>
+                      {item.badge && (
+                        <span className={styles.menuBadge}>{item.badge}</span>
+                      )}
                     </NavLink>
                   </li>
                 );

@@ -49,28 +49,49 @@
   border-bottom: 1px solid #e5e7eb;
 }
 
-.tabWrap {
+.roleBadgeCard {
   display: flex;
-  gap: 4px;
-  background: #f3f4f6;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e5e7eb;
   border-radius: 8px;
-  padding: 4px;
+  background: #f9fafb;
 }
 
-.tabButton {
-  flex: 1;
-  text-align: center;
-  padding: 6px 0;
-  border-radius: 6px;
-  text-decoration: none;
-  color: #6b7280;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.tabActive {
-  background: #111827;
+.rolePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 9999px;
   color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.rolePillSystemAdmin {
+  background: #111827;
+}
+
+.rolePillPresident {
+  background: #1d4ed8;
+}
+
+.rolePillVicePresident {
+  background: #374151;
+}
+
+.roleCode {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nav {
@@ -120,6 +141,18 @@
   background: #f3f4f6;
   color: #111827;
   font-weight: 600;
+}
+
+.menuBadge {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background: #111827;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .footer {
