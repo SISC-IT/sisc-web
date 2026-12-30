@@ -254,10 +254,6 @@ public enum ErrorCode {
 
   PROTECTED_BOARD(HttpStatus.BAD_REQUEST, "수정하거나 삭제할 수 없는 게시판입니다."),
 
-  POST_NOT_ARCHIVED(HttpStatus.BAD_REQUEST, "아카이브에 보관된 게시물이 아닙니다."),
-
-  RESTORE_TARGET_BOARD_NOT_FOUND(HttpStatus.NOT_FOUND, "복원할 동일한 이름의 하위 게시판을 먼저 생성해주세요."),
-
   // ATTENDANCE
 
   SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 출석 세션이 존재하지 않습니다."),

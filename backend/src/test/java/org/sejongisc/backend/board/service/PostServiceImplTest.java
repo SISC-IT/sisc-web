@@ -24,9 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.sejongisc.backend.board.dto.CommentResponse;
 import org.sejongisc.backend.board.dto.PostRequest;
 import org.sejongisc.backend.board.dto.PostResponse;
-import org.sejongisc.backend.board.dto.RichPostRequest;
 import org.sejongisc.backend.board.entity.Board;
-import org.sejongisc.backend.board.entity.BoardType;
 import org.sejongisc.backend.board.entity.Comment;
 import org.sejongisc.backend.board.entity.Post;
 import org.sejongisc.backend.board.entity.PostAttachment;
@@ -371,96 +369,25 @@ class PostServiceImplTest {
   }
 
   @Test
-  @DisplayName("게시판 목록 조회 - NORMAL 타입만 조회")
-  void getBoards_queriesOnlyNormalType() {
-    when(boardRepository.findAllByParentBoardIsNullAndBoardType(BoardType.NORMAL))
-        .thenReturn(List.of(mockParentBoard));
-    when(boardRepository.findAllByParentBoardIsNotNullAndBoardType(BoardType.NORMAL))
-        .thenReturn(List.of(mockBoard));
+  @DisplayName("관리자 게시물 삭제 - 성공 및 게시물 미존재 시 POST_NOT_FOUND")
+  void deletePostByAdmin_successAndNotFound() {
+    PostAttachment attachment = PostAttachment.builder().savedFilename("admin_delete.txt").build();
+    when(postRepository.findById(postId)).thenReturn(Optional.of(mockPost));
+    when(postAttachmentRepository.findAllByPostPostId(postId)).thenReturn(List.of(attachment));
 
-    assertThat(postService.getParentBoards()).hasSize(1);
-    assertThat(postService.getChildBoards()).hasSize(1);
-    verify(boardRepository).findAllByParentBoardIsNullAndBoardType(BoardType.NORMAL);
-    verify(boardRepository).findAllByParentBoardIsNotNullAndBoardType(BoardType.NORMAL);
-  }
+    postService.deletePostByAdmin(postId);
 
-  @Test
-  @DisplayName("아카이브 가드 - 아카이브 게시판/게시물 접근·작성·수정·삭제 차단")
-  void archiveGuards_blockNormalOperations() {
-    UUID archiveBoardId = UUID.randomUUID();
-    UUID archivedPostId = UUID.randomUUID();
-    Board archiveBoard = Board.builder()
-        .boardId(archiveBoardId)
-        .boardName("아카이브")
-        .boardType(BoardType.ARCHIVE)
-        .build();
-    Post archivedPost = Post.builder()
-        .postId(archivedPostId)
-        .user(mockUser)
-        .board(archiveBoard)
-        .title("보관글")
-        .content("내용")
-        .build();
+    verify(postAttachmentRepository).deleteAllByPostPostId(postId);
+    verify(postMediaService).deleteAllByPost(postId);
+    verify(fileUploadService).delete("admin_delete.txt");
+    verify(commentRepository).deleteAllByPostPostId(postId);
+    verify(postLikeRepository).deleteAllByPostPostId(postId);
+    verify(postBookmarkRepository).deleteAllByPostPostId(postId);
+    verify(postRepository).delete(mockPost);
 
-    when(boardRepository.findById(archiveBoardId)).thenReturn(Optional.of(archiveBoard));
-    when(postRepository.findById(archivedPostId)).thenReturn(Optional.of(archivedPost));
-
-    PostRequest postReq = PostRequest.builder().boardId(archiveBoardId).title("t").content("c").build();
-    RichPostRequest richReq = new RichPostRequest();
-    richReq.setBoardId(archiveBoardId);
-
+    UUID missingId = UUID.randomUUID();
+    when(postRepository.findById(missingId)).thenReturn(Optional.empty());
     assertThat(assertThrows(CustomException.class,
-        () -> postService.savePost(postReq, userId)).getErrorCode()).isEqualTo(ErrorCode.BOARD_NOT_FOUND);
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.saveRichPost(richReq, userId)).getErrorCode()).isEqualTo(ErrorCode.BOARD_NOT_FOUND);
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.getPosts(archiveBoardId, userId, 0, 10)).getErrorCode()).isEqualTo(ErrorCode.BOARD_NOT_FOUND);
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.searchPosts(archiveBoardId, userId, "k", 0, 10)).getErrorCode()).isEqualTo(ErrorCode.BOARD_NOT_FOUND);
-
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.updatePost(postReq, archivedPostId, userId)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_FOUND);
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.updateRichPost(richReq, archivedPostId, userId)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_FOUND);
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.deletePost(archivedPostId, userId)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_FOUND);
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.getPostDetail(archivedPostId, userId, 0, 10)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_FOUND);
-  }
-
-  @Test
-  @DisplayName("아카이브 게시물 영구 삭제 - 성공 및 비아카이브 게시물 거부")
-  void deleteArchivedPost_successAndRejectNonArchived() {
-    UUID archivedPostId = UUID.randomUUID();
-    Board archiveBoard = Board.builder()
-        .boardId(UUID.randomUUID())
-        .boardName("아카이브")
-        .boardType(BoardType.ARCHIVE)
-        .build();
-    Post archivedPost = Post.builder()
-        .postId(archivedPostId)
-        .user(mockUser)
-        .board(archiveBoard)
-        .title("보관글")
-        .content("내용")
-        .build();
-    PostAttachment attachment = PostAttachment.builder().savedFilename("archived.txt").build();
-
-    when(postRepository.findByIdForUpdate(archivedPostId)).thenReturn(Optional.of(archivedPost));
-    when(postAttachmentRepository.findAllByPostPostId(archivedPostId)).thenReturn(List.of(attachment));
-
-    postService.deleteArchivedPost(archivedPostId);
-
-    verify(postAttachmentRepository).deleteAllByPostPostId(archivedPostId);
-    verify(postMediaService).deleteAllByPost(archivedPostId);
-    verify(fileUploadService).delete("archived.txt");
-    verify(commentRepository).deleteAllByPostPostId(archivedPostId);
-    verify(postLikeRepository).deleteAllByPostPostId(archivedPostId);
-    verify(postBookmarkRepository).deleteAllByPostPostId(archivedPostId);
-    verify(postRepository).delete(archivedPost);
-
-    when(postRepository.findByIdForUpdate(postId)).thenReturn(Optional.of(mockPost));
-    assertThat(assertThrows(CustomException.class,
-        () -> postService.deleteArchivedPost(postId)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_ARCHIVED);
+        () -> postService.deletePostByAdmin(missingId)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_FOUND);
   }
 }

@@ -3,10 +3,8 @@ package org.sejongisc.backend.admin.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,8 +17,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.sejongisc.backend.admin.dto.ArchiveRestoreRequest;
-import org.sejongisc.backend.admin.dto.ArchiveRestoreResponse;
 import org.sejongisc.backend.admin.dto.BoardRenameRequest;
 import org.sejongisc.backend.admin.service.AdminBoardService;
 import org.sejongisc.backend.board.dto.BoardRequest;
@@ -38,8 +34,6 @@ import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.AuditorAware;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
@@ -125,6 +119,13 @@ class AdminBoardControllerTest {
     UUID boardId = UUID.randomUUID();
     Authentication auth = authFor(role, UUID.randomUUID());
 
+    mockMvc.perform(post("/api/admin/board")
+            .with(authentication(auth))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(BoardRequest.builder().boardName("리서치").build())))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+
     mockMvc.perform(patch("/api/admin/board/{boardId}", boardId)
             .with(authentication(auth))
             .contentType(MediaType.APPLICATION_JSON)
@@ -132,23 +133,18 @@ class AdminBoardControllerTest {
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
 
-    mockMvc.perform(get("/api/admin/board/archive/posts")
+    mockMvc.perform(delete("/api/admin/board/{boardId}", boardId)
             .with(authentication(auth)))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
   }
 
   @Test
-  @DisplayName("SYSTEM_ADMIN은 모든 관리자 게시판 API 호출 성공")
+  @DisplayName("SYSTEM_ADMIN은 3개 관리자 게시판 API 호출 성공")
   void systemAdmin_allEndpoints_succeed() throws Exception {
     UUID adminId = UUID.randomUUID();
     UUID boardId = UUID.randomUUID();
-    UUID postId = UUID.randomUUID();
     Authentication adminAuth = authFor(Role.SYSTEM_ADMIN, adminId);
-
-    when(adminBoardService.getArchivedPosts(any(Pageable.class))).thenReturn(Page.empty());
-    when(adminBoardService.restoreArchivedPostsByBoard(boardId))
-        .thenReturn(new ArchiveRestoreResponse(boardId, 2));
 
     mockMvc.perform(post("/api/admin/board")
             .with(authentication(adminAuth))
@@ -168,32 +164,10 @@ class AdminBoardControllerTest {
             .with(authentication(adminAuth)))
         .andExpect(status().isOk());
     verify(adminBoardService).deleteBoard(boardId);
-
-    mockMvc.perform(get("/api/admin/board/archive/posts")
-            .with(authentication(adminAuth)))
-        .andExpect(status().isOk());
-
-    mockMvc.perform(post("/api/admin/board/archive/posts/{postId}/restore", postId)
-            .with(authentication(adminAuth)))
-        .andExpect(status().isNoContent());
-    verify(adminBoardService).restoreArchivedPost(postId);
-
-    mockMvc.perform(post("/api/admin/board/archive/restore")
-            .with(authentication(adminAuth))
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(objectMapper.writeValueAsString(new ArchiveRestoreRequest(boardId))))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.targetBoardId").value(boardId.toString()))
-        .andExpect(jsonPath("$.restoredCount").value(2));
-
-    mockMvc.perform(delete("/api/admin/board/archive/posts/{postId}", postId)
-            .with(authentication(adminAuth)))
-        .andExpect(status().isNoContent());
-    verify(adminBoardService).permanentlyDeleteArchivedPost(postId);
   }
 
   @Test
-  @DisplayName("요청 검증 실패(@NotBlank/@NotNull) 시 400 INVALID_INPUT_VALUE")
+  @DisplayName("요청 검증 실패(@NotBlank) 시 400 INVALID_INPUT_VALUE")
   void validationFailures_returnBadRequest() throws Exception {
     Authentication adminAuth = authFor(Role.SYSTEM_ADMIN, UUID.randomUUID());
 
@@ -208,13 +182,6 @@ class AdminBoardControllerTest {
             .with(authentication(adminAuth))
             .contentType(MediaType.APPLICATION_JSON)
             .content(objectMapper.writeValueAsString(new BoardRenameRequest(""))))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.errorCode").value("INVALID_INPUT_VALUE"));
-
-    mockMvc.perform(post("/api/admin/board/archive/restore")
-            .with(authentication(adminAuth))
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(objectMapper.writeValueAsString(new ArchiveRestoreRequest(null))))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errorCode").value("INVALID_INPUT_VALUE"));
   }

@@ -23,9 +23,6 @@ public class PublicPostMetadataService {
   public PublicPostMetadataResponse updatePublicMetadata(UUID postId, PublicPostMetadataRequest request) {
     Post post = postRepository.findById(postId)
         .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
-    if (post.getBoard() != null && post.getBoard().isArchive()) {
-      throw new CustomException(ErrorCode.POST_NOT_FOUND);
-    }
 
     if (request.publicVisible() != null) {
       post.setPublicVisible(request.publicVisible());
