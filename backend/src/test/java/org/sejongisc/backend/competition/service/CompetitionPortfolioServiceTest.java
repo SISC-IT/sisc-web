@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -409,17 +410,20 @@ class CompetitionPortfolioServiceTest {
     }
 
     @Test
-    @DisplayName("결과 공개 후에는 participantId로 다른 참가자의 보유 종목을 본다")
+    @DisplayName("결과 공개 후에는 participantId로 다른 참가자의 보유 종목을 최종 순위와 같은 종료일 종가로 본다")
     void getParticipantHoldings() {
         givenPublicAccount();
+        LocalDate endDate = competition.getEndDate();
         when(holdingRepository.findAllByAccount(account)).thenReturn(List.of(holding(samsung, 10, "60000")));
-        when(closePriceRepository.findLatestTwoByStockIds(List.of(samsung.getStockId()), FRI_17))
-                .thenReturn(List.of(price(samsung, FRI, "63000")));
+        when(closePriceRepository.findLatestByStockIds(List.of(samsung.getStockId()), endDate))
+                .thenReturn(List.of(price(samsung, endDate, "63000")));
 
         List<CompetitionHoldingResponse> result = service().getParticipantHoldings(competitionId, participantId);
 
         assertThat(result).extracting(CompetitionHoldingResponse::ticker).containsExactly("005930");
         assertThat(result.get(0).evaluationAmount()).isEqualByComparingTo("630000");
+        assertThat(result.get(0).priceDate()).isEqualTo(endDate);
+        verify(closePriceRepository, never()).findLatestTwoByStockIds(anyCollection(), any());
     }
 
     @ParameterizedTest
