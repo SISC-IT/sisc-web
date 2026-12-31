@@ -98,7 +98,8 @@ public class CompetitionPortfolioService {
         return toResponses(holdings, closePricesOn(holdings, endDate));
     }
 
-    // 결과 공개 뒤에는 오늘이 항상 대회 이후라, 날짜를 생략하면 최종 순위를 정한 종료일로 본다.
+    // 날짜를 생략하면 최종 순위를 정한 종료일로 본다.
+    // 종료일 당일 저녁에 결과를 공개할 수 있어, 오늘이어도 실시간 값이 아니라 순위와 같은 스냅샷으로 평가한다.
     // 대회 기간 밖은 스냅샷이 없어 결과와 다른 값이 나오므로 받지 않는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CompetitionSummaryResponse getParticipantSummary(UUID competitionId, UUID participantId, LocalDate date) {
@@ -108,7 +109,10 @@ public class CompetitionPortfolioService {
         if (day.isBefore(competition.getStartDate()) || day.isAfter(competition.getEndDate())) {
             throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
         }
-        return summaryOf(account, day);
+        CompetitionSummaryResponse.CompetitionSummaryResponseBuilder summary = activityOn(account, day)
+                .date(day)
+                .initialBalance(competition.getInitialCash());
+        return pastDay(summary, account, day);
     }
 
     private CompetitionSummaryResponse summaryOf(CompetitionAccount account, LocalDate date) {

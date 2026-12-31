@@ -471,6 +471,29 @@ class CompetitionPortfolioServiceTest {
     }
 
     @Test
+    @DisplayName("종료일 당일 저녁에 결과를 공개해도 다른 참가자 현황은 실시간 값이 아니라 순위와 같은 스냅샷이다")
+    void participantSummaryOnEndDateUsesSnapshot() {
+        givenPublicAccount(FRI);
+        LocalDateTime snapshotAt = FRI.atTime(16, 5);
+        DailyAccountSnapshot snapshot = DailyAccountSnapshot.builder()
+                .account(account).snapshotDate(FRI)
+                .totalValue(new BigDecimal("2100000")).profitRate(new BigDecimal("0.050000")).rank(1)
+                .build();
+        snapshot.setCreatedDate(snapshotAt);
+        when(snapshotRepository.findByAccountAndSnapshotDate(account, FRI)).thenReturn(Optional.of(snapshot));
+        when(tradeRepository.sumFeeExecutedBefore(account, FRI.plusDays(1).atStartOfDay())).thenReturn(BigDecimal.ZERO);
+        when(tradeRepository.sumFeeExecutedBefore(account, snapshotAt)).thenReturn(BigDecimal.ZERO);
+
+        CompetitionSummaryResponse summary = service().getParticipantSummary(competitionId, participantId, null);
+
+        assertThat(summary.date()).isEqualTo(FRI);
+        assertThat(summary.valuationStatus()).isEqualTo(ValuationStatus.FINALIZED);
+        assertThat(summary.totalAssets()).isEqualByComparingTo("2100000");
+        assertThat(summary.returnRate()).isEqualByComparingTo("0.050000");
+        verifyNoInteractions(holdingRepository, closePriceRepository);
+    }
+
+    @Test
     @DisplayName("다른 참가자 현황은 대회 기간 밖 날짜면 400")
     void participantSummaryRejectsDateOutsideCompetition() {
         givenPublicAccount();
@@ -513,8 +536,12 @@ class CompetitionPortfolioServiceTest {
     }
 
     private void givenPublicAccount() {
-        competition = Competition.builder().status(CompetitionStatus.FINALIZED)
-                .startDate(FRI.minusDays(4)).endDate(FRI.minusDays(1)).build();
+        givenPublicAccount(FRI.minusDays(1));
+    }
+
+    private void givenPublicAccount(LocalDate endDate) {
+        competition = Competition.builder().status(CompetitionStatus.FINALIZED).initialCash(new BigDecimal("2000000"))
+                .startDate(endDate.minusDays(3)).endDate(endDate).build();
         participant = CompetitionParticipant.builder()
                 .participantId(participantId).competition(competition).status(ParticipantStatus.ACTIVE).build();
         account = CompetitionAccount.builder().participant(participant).cash(new BigDecimal("1000000")).build();
