@@ -26,6 +26,7 @@ import org.sejongisc.backend.competition.entity.AccountLedger;
 import org.sejongisc.backend.competition.entity.Competition;
 import org.sejongisc.backend.competition.entity.CompetitionAccount;
 import org.sejongisc.backend.competition.entity.CompetitionParticipant;
+import org.sejongisc.backend.competition.entity.CompetitionStatus;
 import org.sejongisc.backend.competition.entity.DailyAccountSnapshot;
 import org.sejongisc.backend.competition.entity.DailyClosePrice;
 import org.sejongisc.backend.competition.entity.Holding;
@@ -85,7 +86,36 @@ public class CompetitionPortfolioService {
     // 계좌와 보유 종목을 따로 읽는 사이에 주문이 체결되면 현금과 보유가 어긋나므로, 같은 시점 데이터로 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CompetitionSummaryResponse getSummary(UUID competitionId, UUID userId, LocalDate date) {
-        CompetitionAccount account = findAccount(competitionId, userId);
+        return summaryOf(findAccount(competitionId, userId), date);
+    }
+
+    // 다른 참가자의 포트폴리오. 결과 공개 뒤에만 볼 수 있다.
+    // 다음 대회가 열리면 종가가 계속 쌓이므로, 최종 순위와 같게 종료일까지의 종가로 평가한다.
+    public List<CompetitionHoldingResponse> getParticipantHoldings(UUID competitionId, UUID participantId) {
+        CompetitionAccount account = findPublicAccount(competitionId, participantId);
+        List<Holding> holdings = holdingRepository.findAllByAccount(account);
+        LocalDate endDate = account.getParticipant().getCompetition().getEndDate();
+        return toResponses(holdings, closePricesOn(holdings, endDate));
+    }
+
+    // 날짜를 생략하면 최종 순위를 정한 종료일로 본다.
+    // 종료일 당일 저녁에 결과를 공개할 수 있어, 오늘이어도 실시간 값이 아니라 순위와 같은 스냅샷으로 평가한다.
+    // 대회 기간 밖은 스냅샷이 없어 결과와 다른 값이 나오므로 받지 않는다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CompetitionSummaryResponse getParticipantSummary(UUID competitionId, UUID participantId, LocalDate date) {
+        CompetitionAccount account = findPublicAccount(competitionId, participantId);
+        Competition competition = account.getParticipant().getCompetition();
+        LocalDate day = date == null ? competition.getEndDate() : date;
+        if (day.isBefore(competition.getStartDate()) || day.isAfter(competition.getEndDate())) {
+            throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        CompetitionSummaryResponse.CompetitionSummaryResponseBuilder summary = activityOn(account, day)
+                .date(day)
+                .initialBalance(competition.getInitialCash());
+        return pastDay(summary, account, day);
+    }
+
+    private CompetitionSummaryResponse summaryOf(CompetitionAccount account, LocalDate date) {
         LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
         LocalDate today = now.toLocalDate();
         LocalDate day = date == null ? today : date;
@@ -107,7 +137,8 @@ public class CompetitionPortfolioService {
                 .map(CompetitionHoldingResponse::ticker)
                 .toList();
         if (!unpriced.isEmpty()) {
-            log.warn("[내 현황] 종가가 없는 보유 종목이 있어 평가하지 않았습니다: tickers={}", unpriced);
+            log.warn("[현황] 종가가 없는 보유 종목이 있어 평가하지 않았습니다: participantId={}, tickers={}",
+                    account.getParticipant().getParticipantId(), unpriced);
             return summary.valuationStatus(ValuationStatus.PENDING_DATA).build();
         }
         return valued(summary, account, holdings, now);
@@ -206,10 +237,13 @@ public class CompetitionPortfolioService {
 
     private List<CompetitionHoldingResponse> holdingResponses(CompetitionAccount account) {
         List<Holding> holdings = holdingRepository.findAllByAccount(account);
-        Map<UUID, DailyClosePrice> latestPrices = latestPrices(holdings);
+        return toResponses(holdings, latestPrices(holdings));
+    }
+
+    private static List<CompetitionHoldingResponse> toResponses(
+            List<Holding> holdings, Map<UUID, DailyClosePrice> prices) {
         return holdings.stream()
-                .map(holding -> CompetitionHoldingResponse.of(
-                        holding, latestPrices.get(holding.getStock().getStockId())))
+                .map(holding -> CompetitionHoldingResponse.of(holding, prices.get(holding.getStock().getStockId())))
                 .sorted(BY_EVALUATION_DESC)
                 .toList();
     }
@@ -218,6 +252,21 @@ public class CompetitionPortfolioService {
         Competition competition = competitionRepository.findById(competitionId)
                 .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_NOT_FOUND));
         CompetitionParticipant participant = participantRepository.findByCompetitionAndUserId(competition, userId)
+                .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));
+        return accountRepository.findByParticipant(participant)
+                .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));
+    }
+
+    // 대회 중에 공개하면 상위권 종목을 따라 살 수 있어 결과 공개 뒤에만 연다.
+    // 다른 대회의 참가자와 순위에 없는 제외자는 찾지 못한 것으로 본다.
+    private CompetitionAccount findPublicAccount(UUID competitionId, UUID participantId) {
+        Competition competition = competitionRepository.findById(competitionId)
+                .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_NOT_FOUND));
+        if (competition.getStatus() != CompetitionStatus.FINALIZED) {
+            throw new CustomException(ErrorCode.COMPETITION_RESULT_NOT_PUBLIC);
+        }
+        CompetitionParticipant participant = participantRepository
+                .findByParticipantIdAndCompetitionAndStatus(participantId, competition, ParticipantStatus.ACTIVE)
                 .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));
         return accountRepository.findByParticipant(participant)
                 .orElseThrow(() -> new CustomException(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND));
@@ -233,5 +282,15 @@ public class CompetitionPortfolioService {
         return closePriceRepository.findLatestTwoByStockIds(stockIds, LocalDateTime.now(clock)).stream()
                 .collect(Collectors.toMap(
                         price -> price.getStock().getStockId(), price -> price, (latest, older) -> latest));
+    }
+
+    // 순위 스냅샷과 같은 기준(그날까지의 마지막 종가)으로 종목별 종가를 읽는다.
+    private Map<UUID, DailyClosePrice> closePricesOn(List<Holding> holdings, LocalDate date) {
+        if (holdings.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> stockIds = holdings.stream().map(holding -> holding.getStock().getStockId()).toList();
+        return closePriceRepository.findLatestByStockIds(stockIds, date).stream()
+                .collect(Collectors.toMap(price -> price.getStock().getStockId(), price -> price));
     }
 }

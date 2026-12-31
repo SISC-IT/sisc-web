@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,6 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.sejongisc.backend.common.exception.CustomException;
@@ -35,6 +38,7 @@ import org.sejongisc.backend.competition.entity.AccountLedger;
 import org.sejongisc.backend.competition.entity.Competition;
 import org.sejongisc.backend.competition.entity.CompetitionAccount;
 import org.sejongisc.backend.competition.entity.CompetitionParticipant;
+import org.sejongisc.backend.competition.entity.CompetitionStatus;
 import org.sejongisc.backend.competition.entity.CompetitionStock;
 import org.sejongisc.backend.competition.entity.DailyAccountSnapshot;
 import org.sejongisc.backend.competition.entity.DailyClosePrice;
@@ -88,6 +92,7 @@ class CompetitionPortfolioServiceTest {
 
     private final UUID competitionId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
+    private final UUID participantId = UUID.randomUUID();
     private Competition competition;
     private CompetitionParticipant participant;
     private CompetitionAccount account;
@@ -404,6 +409,106 @@ class CompetitionPortfolioServiceTest {
         verifyNoInteractions(tradeRepository);
     }
 
+    @Test
+    @DisplayName("결과 공개 후에는 participantId로 다른 참가자의 보유 종목을 최종 순위와 같은 종료일 종가로 본다")
+    void getParticipantHoldings() {
+        givenPublicAccount();
+        LocalDate endDate = competition.getEndDate();
+        when(holdingRepository.findAllByAccount(account)).thenReturn(List.of(holding(samsung, 10, "60000")));
+        when(closePriceRepository.findLatestByStockIds(List.of(samsung.getStockId()), endDate))
+                .thenReturn(List.of(price(samsung, endDate, "63000")));
+
+        List<CompetitionHoldingResponse> result = service().getParticipantHoldings(competitionId, participantId);
+
+        assertThat(result).extracting(CompetitionHoldingResponse::ticker).containsExactly("005930");
+        assertThat(result.get(0).evaluationAmount()).isEqualByComparingTo("630000");
+        assertThat(result.get(0).priceDate()).isEqualTo(endDate);
+        verify(closePriceRepository, never()).findLatestTwoByStockIds(anyCollection(), any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CompetitionStatus.class, names = {"READY", "ACTIVE", "ENDED"})
+    @DisplayName("결과 공개 전(시작 전·진행 중·집계 중)에는 다른 참가자의 포트폴리오를 볼 수 없다")
+    void participantPortfolioBeforeFinalized(CompetitionStatus status) {
+        competition = Competition.builder().status(status).build();
+        when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
+
+        assertThatThrownBy(() -> service().getParticipantHoldings(competitionId, participantId))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.COMPETITION_RESULT_NOT_PUBLIC);
+        assertThatThrownBy(() -> service().getParticipantSummary(competitionId, participantId, null))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.COMPETITION_RESULT_NOT_PUBLIC);
+        verifyNoInteractions(participantRepository, holdingRepository);
+    }
+
+    @Test
+    @DisplayName("이 대회의 활성 참가자가 아니면(다른 대회·제외) COMPETITION_PARTICIPANT_NOT_FOUND")
+    void participantPortfolioNotFound() {
+        competition = Competition.builder().status(CompetitionStatus.FINALIZED).build();
+        when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
+        when(participantRepository.findByParticipantIdAndCompetitionAndStatus(
+                participantId, competition, ParticipantStatus.ACTIVE)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service().getParticipantSummary(competitionId, participantId, null))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.COMPETITION_PARTICIPANT_NOT_FOUND);
+        verifyNoInteractions(accountRepository);
+    }
+
+    @Test
+    @DisplayName("다른 참가자 현황은 날짜를 생략하면 최종 순위를 정한 종료일 기준이다")
+    void participantSummaryDefaultsToEndDate() {
+        givenPublicAccount();
+        LocalDate endDate = competition.getEndDate();
+        when(snapshotRepository.findByAccountAndSnapshotDate(account, endDate)).thenReturn(Optional.empty());
+
+        CompetitionSummaryResponse summary = service().getParticipantSummary(competitionId, participantId, null);
+
+        assertThat(summary.date()).isEqualTo(endDate);
+        verify(snapshotRepository).findByAccountAndSnapshotDate(account, endDate);
+        verifyNoInteractions(holdingRepository);
+    }
+
+    @Test
+    @DisplayName("종료일 당일 저녁에 결과를 공개해도 다른 참가자 현황은 실시간 값이 아니라 순위와 같은 스냅샷이다")
+    void participantSummaryOnEndDateUsesSnapshot() {
+        givenPublicAccount(FRI);
+        LocalDateTime snapshotAt = FRI.atTime(16, 5);
+        DailyAccountSnapshot snapshot = DailyAccountSnapshot.builder()
+                .account(account).snapshotDate(FRI)
+                .totalValue(new BigDecimal("2100000")).profitRate(new BigDecimal("0.050000")).rank(1)
+                .build();
+        snapshot.setCreatedDate(snapshotAt);
+        when(snapshotRepository.findByAccountAndSnapshotDate(account, FRI)).thenReturn(Optional.of(snapshot));
+        when(tradeRepository.sumFeeExecutedBefore(account, FRI.plusDays(1).atStartOfDay())).thenReturn(BigDecimal.ZERO);
+        when(tradeRepository.sumFeeExecutedBefore(account, snapshotAt)).thenReturn(BigDecimal.ZERO);
+
+        CompetitionSummaryResponse summary = service().getParticipantSummary(competitionId, participantId, null);
+
+        assertThat(summary.date()).isEqualTo(FRI);
+        assertThat(summary.valuationStatus()).isEqualTo(ValuationStatus.FINALIZED);
+        assertThat(summary.totalAssets()).isEqualByComparingTo("2100000");
+        assertThat(summary.returnRate()).isEqualByComparingTo("0.050000");
+        verifyNoInteractions(holdingRepository, closePriceRepository);
+    }
+
+    @Test
+    @DisplayName("다른 참가자 현황은 대회 기간 밖 날짜면 400")
+    void participantSummaryRejectsDateOutsideCompetition() {
+        givenPublicAccount();
+
+        assertThatThrownBy(() -> service().getParticipantSummary(
+                competitionId, participantId, competition.getEndDate().plusDays(1)))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_INPUT_VALUE);
+        assertThatThrownBy(() -> service().getParticipantSummary(
+                competitionId, participantId, competition.getStartDate().minusDays(1)))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INVALID_INPUT_VALUE);
+        verifyNoInteractions(snapshotRepository);
+    }
+
     private CompetitionPortfolioService service() {
         Clock clock = Clock.fixed(FRI_17.atZone(SEOUL).toInstant(), SEOUL);
         return new CompetitionPortfolioService(competitionRepository, participantRepository, accountRepository,
@@ -428,6 +533,22 @@ class CompetitionPortfolioServiceTest {
 
     private Trade tradeAt(LocalDateTime executedAt) {
         return Trade.builder().account(account).stock(samsung).executedAt(executedAt).build();
+    }
+
+    private void givenPublicAccount() {
+        givenPublicAccount(FRI.minusDays(1));
+    }
+
+    private void givenPublicAccount(LocalDate endDate) {
+        competition = Competition.builder().status(CompetitionStatus.FINALIZED).initialCash(new BigDecimal("2000000"))
+                .startDate(endDate.minusDays(3)).endDate(endDate).build();
+        participant = CompetitionParticipant.builder()
+                .participantId(participantId).competition(competition).status(ParticipantStatus.ACTIVE).build();
+        account = CompetitionAccount.builder().participant(participant).cash(new BigDecimal("1000000")).build();
+        when(competitionRepository.findById(competitionId)).thenReturn(Optional.of(competition));
+        when(participantRepository.findByParticipantIdAndCompetitionAndStatus(
+                participantId, competition, ParticipantStatus.ACTIVE)).thenReturn(Optional.of(participant));
+        when(accountRepository.findByParticipant(participant)).thenReturn(Optional.of(account));
     }
 
     private void givenAccount() {
