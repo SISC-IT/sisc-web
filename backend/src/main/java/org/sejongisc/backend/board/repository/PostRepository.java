@@ -5,7 +5,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.sejongisc.backend.board.entity.Board;
 import org.sejongisc.backend.board.entity.Post;
-import org.sejongisc.backend.board.repository.projection.PostIdUserIdProjection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,6 +13,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface PostRepository extends JpaRepository<Post, UUID> {
+
+  @Query("select p.postId from Post p where p.board.boardId = :boardId")
+  List<UUID> findPostIdsByBoardId(@Param("boardId") UUID boardId);
 
   @Query("SELECT p FROM Post p LEFT JOIN FETCH p.board WHERE p.postId = :postId")
   Optional<Post> findByIdWithBoard(@Param("postId") UUID postId);
@@ -76,13 +78,6 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
       @Param("keyword") String keyword,
       Pageable pageable
   );
-
-  @Query("""
-           select p.postId as postId, p.user.userId as userId
-           from Post p
-           where p.board.boardId = :boardId
-           """)
-  List<PostIdUserIdProjection> findPostIdAndUserIdByBoardId(@Param("boardId") UUID boardId);
 
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("""

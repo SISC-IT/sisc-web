@@ -40,4 +40,8 @@ public class Board extends BasePostgresEntity {
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "parent_board_id")
   private Board parentBoard;
+
+  public void rename(String boardName) {
+    this.boardName = boardName;
+  }
 }

@@ -230,6 +230,22 @@ public class PostServiceImpl implements PostService {
       throw new CustomException(ErrorCode.INVALID_POST_OWNER);
     }
 
+    deletePostInternal(post);
+  }
+
+  // 관리자 게시물 강제 삭제 (게시판 삭제 시 사용)
+  @Override
+  @Transactional
+  public void deletePostByAdmin(UUID postId) {
+    Post post = postRepository.findById(postId)
+        .orElseThrow(() -> new CustomException(ErrorCode.POST_NOT_FOUND));
+
+    deletePostInternal(post);
+  }
+
+  private void deletePostInternal(Post post) {
+    UUID postId = post.getPostId();
+
     // DB에서 첨부파일 정보 조회
     List<PostAttachment> attachments = postAttachmentRepository.findAllByPostPostId(postId);
 
@@ -243,9 +259,9 @@ public class PostServiceImpl implements PostService {
     }
 
     // 댓글 삭제
-    commentRepository.deleteAllByPostPostId(post.getPostId());
-    postLikeRepository.deleteAllByPostPostId(post.getPostId());
-    postBookmarkRepository.deleteAllByPostPostId(post.getPostId());
+    commentRepository.deleteAllByPostPostId(postId);
+    postLikeRepository.deleteAllByPostPostId(postId);
+    postBookmarkRepository.deleteAllByPostPostId(postId);
 
     // 게시물 삭제
     postRepository.delete(post);

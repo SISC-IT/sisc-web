@@ -25,6 +25,9 @@ public interface PostService {
   // 게시물 삭제
   void deletePost(UUID postId, UUID userId);
 
+  // 관리자 게시물 강제 삭제 (게시판 삭제 시 사용)
+  void deletePostByAdmin(UUID postId);
+
   // 게시물 조회
   Page<PostResponse> getPosts(UUID boardId, UUID userId, int pageNumber, int pageSize);
 

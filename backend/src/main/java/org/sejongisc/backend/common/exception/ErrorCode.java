@@ -248,6 +248,12 @@ public enum ErrorCode {
 
   PUBLIC_PAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "공개 페이지를 찾을 수 없습니다."),
 
+  DUPLICATE_BOARD_NAME(HttpStatus.CONFLICT, "이미 존재하는 게시판 이름입니다."),
+
+  RESERVED_BOARD_NAME(HttpStatus.BAD_REQUEST, "사용할 수 없는 게시판 이름입니다."),
+
+  PROTECTED_BOARD(HttpStatus.BAD_REQUEST, "수정하거나 삭제할 수 없는 게시판입니다."),
+
   // ATTENDANCE
 
   SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 출석 세션이 존재하지 않습니다."),

@@ -15,8 +15,8 @@ import {
 import { api } from '../utils/axios';
 
 const ALL_TAB_ID = 'all';
-const SUB_BOARD_ADMIN_ROLES = ['SYSTEM_ADMIN', 'PRESIDENT', 'VICE_PRESIDENT'];
-const SUB_BOARD_DELETE_ROLES = ['SYSTEM_ADMIN', 'PRESIDENT'];
+const SUB_BOARD_ADMIN_ROLES = ['SYSTEM_ADMIN'];
+const SUB_BOARD_DELETE_ROLES = ['SYSTEM_ADMIN'];
 
 const getPostId = (post) => post?.postId || post?.id;
 
@@ -412,7 +412,7 @@ const Board = () => {
     }
 
     const confirmed = window.confirm(
-      `'${boardName || '해당'}' 하위 게시판을 삭제하시겠습니까?\n관련 첨부파일 및 댓글도 함께 삭제됩니다.`
+      `'${boardName || '해당'}' 하위 게시판을 삭제하시겠습니까?\n관련 게시글, 첨부파일 및 댓글이 모두 영구 삭제됩니다.`
     );
 
     if (!confirmed) {

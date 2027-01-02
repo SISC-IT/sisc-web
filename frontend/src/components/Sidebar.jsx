@@ -23,7 +23,7 @@ const Sidebar = ({ isOpen, isRoot, onClose }) => {
   const location = useLocation();
   const [boardList, setBoardList] = useState([]);
   const [selectedBoard, setSelectedBoard] = useState('');
-  const [isBoardMenuOpen, setIsBoardMenuOpen] = useState(false);
+  const [isBoardMenuOpen, setIsBoardMenuOpen] = useState(true);
   const { isLoggedIn, logout } = useAuth();
   const [canSeeAdminMenu, setCanSeeAdminMenu] = useState(false);
   const [canSeeAttendanceManageMenu, setCanSeeAttendanceManageMenu] = useState(false);
@@ -128,7 +128,6 @@ const Sidebar = ({ isOpen, isRoot, onClose }) => {
     if (!board?.path) return;
 
     setSelectedBoard(board.name);
-    setIsBoardMenuOpen(false);
 
     const currentPath = normalizeBoardPath(location.pathname);
     const targetPath = normalizeBoardPath(board.path);

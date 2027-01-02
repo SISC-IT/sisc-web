@@ -367,4 +367,27 @@ class PostServiceImplTest {
     // N+1 쿼리 호출 검증 (부모 댓글 수만큼 findByParentComment 호출)
     verify(commentRepository, times(1)).findByParentComment(parentComment);
   }
+
+  @Test
+  @DisplayName("관리자 게시물 삭제 - 성공 및 게시물 미존재 시 POST_NOT_FOUND")
+  void deletePostByAdmin_successAndNotFound() {
+    PostAttachment attachment = PostAttachment.builder().savedFilename("admin_delete.txt").build();
+    when(postRepository.findById(postId)).thenReturn(Optional.of(mockPost));
+    when(postAttachmentRepository.findAllByPostPostId(postId)).thenReturn(List.of(attachment));
+
+    postService.deletePostByAdmin(postId);
+
+    verify(postAttachmentRepository).deleteAllByPostPostId(postId);
+    verify(postMediaService).deleteAllByPost(postId);
+    verify(fileUploadService).delete("admin_delete.txt");
+    verify(commentRepository).deleteAllByPostPostId(postId);
+    verify(postLikeRepository).deleteAllByPostPostId(postId);
+    verify(postBookmarkRepository).deleteAllByPostPostId(postId);
+    verify(postRepository).delete(mockPost);
+
+    UUID missingId = UUID.randomUUID();
+    when(postRepository.findById(missingId)).thenReturn(Optional.empty());
+    assertThat(assertThrows(CustomException.class,
+        () -> postService.deletePostByAdmin(missingId)).getErrorCode()).isEqualTo(ErrorCode.POST_NOT_FOUND);
+  }
 }
