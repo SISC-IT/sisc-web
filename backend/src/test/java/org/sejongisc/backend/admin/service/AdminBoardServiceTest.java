@@ -92,7 +92,7 @@ class AdminBoardServiceTest {
 
   @ParameterizedTest
   @NullSource
-  @ValueSource(strings = {"", "   ", "게시판", "  게시판  "})
+  @ValueSource(strings = {"", "   ", "게시판", "  게시판  ", "!!!", "게시판!"})
   @DisplayName("게시판 생성 - null/공백/정규화 빈 이름은 INVALID_INPUT_VALUE")
   void createBoard_blankName_throwsInvalidInput(String name) {
     when(userRepository.findById(userId)).thenReturn(Optional.of(adminUser));
@@ -118,9 +118,13 @@ class AdminBoardServiceTest {
       "disclosure, RESERVED_BOARD_NAME",
       "disclosures, RESERVED_BOARD_NAME",
       "write, RESERVED_BOARD_NAME",
+      "write!, RESERVED_BOARD_NAME",
+      "%77rite, RESERVED_BOARD_NAME",
+      "write 게시판!, RESERVED_BOARD_NAME",
       "root, RESERVED_BOARD_NAME",
       "전체, PROTECTED_BOARD",
-      "전체 게시판, PROTECTED_BOARD"
+      "전체 게시판, PROTECTED_BOARD",
+      "전체!, PROTECTED_BOARD"
   })
   @DisplayName("게시판 생성 - 예약어 및 최상위 '전체' 이름 거부")
   void createBoard_reservedOrAllName_throws(String name, ErrorCode expected) {
@@ -129,6 +133,26 @@ class AdminBoardServiceTest {
     CustomException ex = assertThrows(CustomException.class,
         () -> adminBoardService.createBoard(BoardRequest.builder().boardName(name).build(), userId));
     assertThat(ex.getErrorCode()).isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName("하위 게시판 생성/이름 변경 - 최상위 URL 예약어/특수문자 제한 미적용")
+  void subBoard_allowsTopLevelRestrictedNames() {
+    Board parent = board(UUID.randomUUID(), "커뮤니티", null);
+    Board target = board(UUID.randomUUID(), "구이름", parent);
+    when(userRepository.findById(userId)).thenReturn(Optional.of(adminUser));
+    when(boardRepository.findById(parent.getBoardId())).thenReturn(Optional.of(parent));
+    when(boardRepository.findByIdForUpdate(target.getBoardId())).thenReturn(Optional.of(target));
+
+    for (String name : List.of("write", "전체")) {
+      adminBoardService.createBoard(
+          BoardRequest.builder().boardName(name).parentBoardId(parent.getBoardId()).build(), userId);
+      adminBoardService.renameBoard(target.getBoardId(), new BoardRenameRequest(name));
+      assertThat(target.getBoardName()).isEqualTo(name);
+    }
+    ArgumentCaptor<Board> captor = ArgumentCaptor.forClass(Board.class);
+    verify(boardRepository, times(2)).save(captor.capture());
+    assertThat(captor.getAllValues()).extracting(Board::getBoardName).containsExactly("write", "전체");
   }
 
   @Test
@@ -153,8 +177,10 @@ class AdminBoardServiceTest {
     UUID parentId = UUID.randomUUID();
     Board parent = board(parentId, "커뮤니티", null);
     Board research = board(UUID.randomUUID(), "리서치", null);
+    Board ab = board(UUID.randomUUID(), "A B", null);
+    Board legacyNull = board(UUID.randomUUID(), null, null);
     when(userRepository.findById(userId)).thenReturn(Optional.of(adminUser));
-    when(boardRepository.findAllByParentBoardIsNull()).thenReturn(List.of(parent, research));
+    when(boardRepository.findAllByParentBoardIsNull()).thenReturn(List.of(parent, research, ab, legacyNull));
     when(boardRepository.findById(parentId)).thenReturn(Optional.of(parent));
     when(boardRepository.existsByParentBoard_BoardIdAndBoardNameIgnoreCase(parentId, "자유"))
         .thenReturn(true);
@@ -163,12 +189,15 @@ class AdminBoardServiceTest {
         () -> adminBoardService.createBoard(BoardRequest.builder().boardName("커뮤니티").build(), userId));
     CustomException normalizedEx = assertThrows(CustomException.class,
         () -> adminBoardService.createBoard(BoardRequest.builder().boardName("리서치  게시판").build(), userId));
+    CustomException routeEx = assertThrows(CustomException.class,
+        () -> adminBoardService.createBoard(BoardRequest.builder().boardName("A_B").build(), userId));
     CustomException subEx = assertThrows(CustomException.class,
         () -> adminBoardService.createBoard(
             BoardRequest.builder().boardName("자유").parentBoardId(parentId).build(), userId));
 
     assertThat(topEx.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
     assertThat(normalizedEx.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
+    assertThat(routeEx.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
     assertThat(subEx.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
   }
 
@@ -199,24 +228,29 @@ class AdminBoardServiceTest {
   }
 
   @Test
-  @DisplayName("게시판 이름 변경 - 최상위 '전체' 변경/예약어/중복 거부")
+  @DisplayName("게시판 이름 변경 - 최상위 '전체' 변경/예약어/빈 세그먼트/중복 거부")
   void renameBoard_invalidTargets_throw() {
     Board topLevel = board(UUID.randomUUID(), "커뮤니티", null);
     Board research = board(UUID.randomUUID(), "리서치", null);
+    Board ab = board(UUID.randomUUID(), "A B", null);
     when(boardRepository.findByIdForUpdate(topLevel.getBoardId())).thenReturn(Optional.of(topLevel));
-    when(boardRepository.findAllByParentBoardIsNull()).thenReturn(List.of(topLevel, research));
+    when(boardRepository.findAllByParentBoardIsNull()).thenReturn(List.of(topLevel, research, ab));
 
-    CustomException allEx = assertThrows(CustomException.class,
-        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("전체 게시판")));
-    assertThat(allEx.getErrorCode()).isEqualTo(ErrorCode.PROTECTED_BOARD);
-
-    CustomException reservedEx = assertThrows(CustomException.class,
-        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("write")));
-    assertThat(reservedEx.getErrorCode()).isEqualTo(ErrorCode.RESERVED_BOARD_NAME);
-
-    CustomException dupEx = assertThrows(CustomException.class,
-        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("리서치 게시판")));
-    assertThat(dupEx.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
+    assertThat(assertThrows(CustomException.class,
+        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("전체!")))
+        .getErrorCode()).isEqualTo(ErrorCode.PROTECTED_BOARD);
+    assertThat(assertThrows(CustomException.class,
+        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("write!")))
+        .getErrorCode()).isEqualTo(ErrorCode.RESERVED_BOARD_NAME);
+    assertThat(assertThrows(CustomException.class,
+        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("!!!")))
+        .getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE);
+    assertThat(assertThrows(CustomException.class,
+        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("리서치 게시판")))
+        .getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
+    assertThat(assertThrows(CustomException.class,
+        () -> adminBoardService.renameBoard(topLevel.getBoardId(), new BoardRenameRequest("A_B")))
+        .getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_BOARD_NAME);
   }
 
   @Test

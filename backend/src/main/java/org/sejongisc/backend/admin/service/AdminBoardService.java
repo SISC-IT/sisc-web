@@ -1,5 +1,7 @@
 package org.sejongisc.backend.admin.service;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -48,12 +50,10 @@ public class AdminBoardService {
       if (parentBoard.getParentBoard() != null) {
         throw new CustomException(ErrorCode.INVALID_BOARD_TYPE);
       }
-      validateDuplicateSiblingName(parentBoard.getBoardId(), trimmedName, null);
+      validateDuplicateSubBoardName(parentBoard.getBoardId(), trimmedName, null);
     } else {
-      if (isAllBoardName(trimmedName)) {
-        throw new CustomException(ErrorCode.PROTECTED_BOARD);
-      }
-      validateDuplicateSiblingName(null, trimmedName, null);
+      String routeSegment = validateAndResolveTopLevelRouteSegment(trimmedName);
+      validateDuplicateTopLevelRoute(routeSegment, null);
     }
 
     Board board = Board.builder()
@@ -73,12 +73,12 @@ public class AdminBoardService {
     validateNotProtected(board);
 
     String trimmedName = validateAndTrimBoardName(request.boardName());
-    UUID parentBoardId = board.getParentBoard() != null ? board.getParentBoard().getBoardId() : null;
-    if (parentBoardId == null && isAllBoardName(trimmedName)) {
-      throw new CustomException(ErrorCode.PROTECTED_BOARD);
+    if (board.getParentBoard() == null) {
+      String routeSegment = validateAndResolveTopLevelRouteSegment(trimmedName);
+      validateDuplicateTopLevelRoute(routeSegment, boardId);
+    } else {
+      validateDuplicateSubBoardName(board.getParentBoard().getBoardId(), trimmedName, boardId);
     }
-
-    validateDuplicateSiblingName(parentBoardId, trimmedName, boardId);
     board.rename(trimmedName);
   }
 
@@ -109,18 +109,25 @@ public class AdminBoardService {
     if (rawName == null) {
       throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
     }
-    String trimmed = rawName.trim().replaceAll("\\s+", " ");
+    String trimmed = normalizeWhitespace(rawName);
     if (trimmed.isEmpty() || trimmed.length() > MAX_BOARD_NAME_LENGTH) {
       throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
     }
-    String normalized = normalizeBoardName(trimmed);
-    if (normalized.isEmpty()) {
+    return trimmed;
+  }
+
+  private String validateAndResolveTopLevelRouteSegment(String trimmedName) {
+    String routeSegment = resolveTopLevelRouteSegment(trimmedName);
+    if (routeSegment == null) {
       throw new CustomException(ErrorCode.INVALID_INPUT_VALUE);
     }
-    if (RESERVED_BOARD_NAMES.contains(normalized)) {
+    if (ALL_BOARD_NAME.equals(routeSegment)) {
+      throw new CustomException(ErrorCode.PROTECTED_BOARD);
+    }
+    if (RESERVED_BOARD_NAMES.contains(routeSegment)) {
       throw new CustomException(ErrorCode.RESERVED_BOARD_NAME);
     }
-    return trimmed;
+    return routeSegment;
   }
 
   private void validateNotProtected(Board board) {
@@ -131,34 +138,61 @@ public class AdminBoardService {
     }
   }
 
-  private void validateDuplicateSiblingName(UUID parentBoardId, String boardName, UUID excludeBoardId) {
-    boolean exists;
-    if (parentBoardId == null) {
-      String normalizedTarget = normalizeBoardName(boardName);
-      exists = boardRepository.findAllByParentBoardIsNull().stream()
-          .filter(existing -> excludeBoardId == null || !excludeBoardId.equals(existing.getBoardId()))
-          .anyMatch(existing -> existing.getBoardName() != null
-              && normalizeBoardName(existing.getBoardName()).equals(normalizedTarget));
-    } else {
-      exists = excludeBoardId == null
-          ? boardRepository.existsByParentBoard_BoardIdAndBoardNameIgnoreCase(parentBoardId, boardName)
-          : boardRepository.existsByParentBoard_BoardIdAndBoardNameIgnoreCaseAndBoardIdNot(
-              parentBoardId, boardName, excludeBoardId);
-    }
+  private void validateDuplicateTopLevelRoute(String routeSegment, UUID excludeBoardId) {
+    boolean exists = boardRepository.findAllByParentBoardIsNull().stream()
+        .filter(existing -> excludeBoardId == null || !excludeBoardId.equals(existing.getBoardId()))
+        .anyMatch(existing -> existing.getBoardName() != null
+            && routeSegment.equals(resolveTopLevelRouteSegment(existing.getBoardName())));
     if (exists) {
       throw new CustomException(ErrorCode.DUPLICATE_BOARD_NAME);
     }
   }
 
-  private boolean isAllBoardName(String name) {
-    return ALL_BOARD_NAME.equals(normalizeBoardName(name));
+  private void validateDuplicateSubBoardName(UUID parentBoardId, String boardName, UUID excludeBoardId) {
+    boolean exists = excludeBoardId == null
+        ? boardRepository.existsByParentBoard_BoardIdAndBoardNameIgnoreCase(parentBoardId, boardName)
+        : boardRepository.existsByParentBoard_BoardIdAndBoardNameIgnoreCaseAndBoardIdNot(
+            parentBoardId, boardName, excludeBoardId);
+    if (exists) {
+      throw new CustomException(ErrorCode.DUPLICATE_BOARD_NAME);
+    }
   }
 
-  private String normalizeBoardName(String name) {
-    String normalized = name.trim().replaceAll("\\s+", " ");
-    if (normalized.endsWith(BOARD_SUFFIX)) {
-      normalized = normalized.substring(0, normalized.length() - BOARD_SUFFIX.length()).trim();
+  private String resolveTopLevelRouteSegment(String boardName) {
+    String normalized = normalizeWhitespace(boardName);
+    if (normalized.isEmpty()) return null;
+    if (isAllBoardName(normalized)) return ALL_BOARD_NAME;
+    String first = normalizeBoardRouteSegment(stripBoardSuffix(normalized));
+    return first == null ? null : normalizeBoardRouteSegment(first);
+  }
+
+  private String normalizeBoardRouteSegment(String segment) {
+    String baseName = stripBoardSuffix(safeDecodeURIComponent(segment));
+    if (isAllBoardName(baseName)) return ALL_BOARD_NAME;
+    String urlSafe = baseName.toLowerCase(Locale.ROOT)
+        .replaceAll("[^a-z0-9\\u3131-\\u318e\\uac00-\\ud7a3-]+", "-")
+        .replaceAll("-+", "-")
+        .replaceAll("^-|-$", "");
+    return urlSafe.isEmpty() ? null : urlSafe;
+  }
+
+  private boolean isAllBoardName(String name) {
+    return ALL_BOARD_NAME.equals(stripBoardSuffix(name));
+  }
+
+  private String normalizeWhitespace(String value) {
+    return value.trim().replaceAll("\\s+", " ");
+  }
+
+  private String stripBoardSuffix(String value) {
+    return normalizeWhitespace(value).replaceAll("\\s*" + BOARD_SUFFIX + "$", "").trim();
+  }
+
+  private String safeDecodeURIComponent(String value) {
+    try {
+      return URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException e) {
+      return value;
     }
-    return normalized.toLowerCase(Locale.ROOT);
   }
 }
